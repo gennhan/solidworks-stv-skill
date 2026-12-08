@@ -41,6 +41,7 @@ _READ: frozenset[str] = frozenset({
     "solidworks_inspect_motion_studies",
     "solidworks_validate_motion_study",
     "solidworks_inspect_native_geometry",
+    "solidworks_live_plan_stv_layout",
     "design_spec_validate",
 })
 
@@ -93,6 +94,17 @@ _WRITE: frozenset[str] = frozenset({
     "solidworks_import_step_part",
     "solidworks_replace_component_preserving_transform",
     "solidworks_exclude_reviewed_bodies",
+    "solidworks_live_connect",
+    "solidworks_live_create_ref_plane",
+    "solidworks_live_sketch_feature",
+    "solidworks_live_cosmetic_thread",
+    "solidworks_live_edge_feature",
+    "solidworks_live_apply_stv_material",
+    "solidworks_live_new_stv_drawing",
+    "solidworks_live_add_stv_view",
+    "solidworks_live_add_stv_annotations",
+    "solidworks_live_patch_drawing_annotation",
+    "solidworks_live_export_and_audit_stv",
 })
 
 # 覆盖或批量写入：一旦参数写错，损失是"已经覆盖的文件"而不是"多一个特征"。

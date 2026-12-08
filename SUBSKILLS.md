@@ -8,6 +8,7 @@ This structure follows multi-skill repository conventions: the root README serve
 
 | Subskill | Status | Purpose | Entry Point |
 |---|---|---|---|
+| `solidworks-live-modeling` | stable | Live step-by-step 3D modeling + STV 2026 2D drawing directly on SolidWorks 2024 via `solidworks_live_*` MCP tools (4-Gate workflow, incremental patching, PyMuPDF audit) | `.agents/skills/solidworks-live-modeling/SKILL.md` |
 | `solidworks-vibecad` | experimental | Natural language requirements -> parametric design plan, manufacturability rule checks, execution summary, review gates | `subskills/solidworks-vibecad/SKILL.md` |
 | `solidworks-fillet-chamfer-cnc` | stable | CNC mounting brackets, parameter/collision pre-checks, semantic edge selection, bounded dimension fallback, holes/slots, and filleted pockets | `subskills/solidworks-fillet-chamfer-cnc/SKILL.md` |
 | `solidworks-threaded-holes` | stable | M3-M12 threaded holes, tap drill holes, hole-edge Chamfers, thread properties, and STEP export | `subskills/solidworks-threaded-holes/SKILL.md` |

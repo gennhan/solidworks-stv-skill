@@ -3697,6 +3697,9 @@ _register_native_wire_tools(
     mcp, lambda **kwargs: connect_solidworks(**kwargs), _run_locked, ResponseFormat,
 )
 
+from scripts.sw_live_mcp_tools import register_live_tools as _register_live_tools
+_register_live_tools(mcp, _run_locked, ResponseFormat)
+
 
 # ---------------------------------------------------------------------------
 # 工具发现（默认）与原生完整模式

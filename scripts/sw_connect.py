@@ -2,12 +2,14 @@
 SolidWorks 连接工具
 提供连接到 SolidWorks 实例的各种方法
 """
+from contextlib import contextmanager
 import glob
 import json
 import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 from pathlib import Path
 try:
@@ -22,9 +24,19 @@ except ImportError:
 
 pythoncom, win32com_client, VARIANT = import_com_dependencies()
 try:
-    from .sw_process import solidworks_processes
+    from .sw_process import (
+        detect_solidworks_modal_dialogs,
+        find_zombie_solidworks_pids,
+        inspect_solidworks_windows,
+        solidworks_processes,
+    )
 except ImportError:
-    from sw_process import solidworks_processes
+    from sw_process import (
+        detect_solidworks_modal_dialogs,
+        find_zombie_solidworks_pids,
+        inspect_solidworks_windows,
+        solidworks_processes,
+    )
 
 
 DOC_TYPE_MAP = {
@@ -889,3 +901,158 @@ def deg(value):
     """角度转弧度。"""
     import math
     return value * math.pi / 180.0
+
+
+SW_PREF_INPUT_DIM_VAL_ON_CREATE = 10
+STV_TEMPLATES_META_RELATIVE = Path("config/stv_templates_meta.json")
+
+
+def load_stv_templates_meta(meta_path=None):
+    """Load pre-audited STV 2026 A2/A3/A4 template geometry and property metadata."""
+    path = Path(meta_path) if meta_path else (SKILL_ROOT / STV_TEMPLATES_META_RELATIVE)
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def configure_silent_automation(sw, *, disable_dim_input_dialog=True):
+    """Disable blocking SolidWorks UI dialogs (such as Modify Dimension popups).
+
+    Returns a dict with previous preference values so callers can restore if desired.
+    """
+    previous = {}
+    if sw is None:
+        return previous
+    if disable_dim_input_dialog:
+        try:
+            previous["swInputDimValOnCreate"] = bool(
+                sw.GetUserPreferenceToggle(SW_PREF_INPUT_DIM_VAL_ON_CREATE)
+            )
+        except Exception:
+            previous["swInputDimValOnCreate"] = None
+        try:
+            sw.SetUserPreferenceToggle(SW_PREF_INPUT_DIM_VAL_ON_CREATE, False)
+        except Exception:
+            pass
+    return previous
+
+
+@contextmanager
+def silent_com_mode(sw, *, restore=False):
+    """Ensure SolidWorks runs without modal dimension popups inside a block."""
+    previous = configure_silent_automation(sw, disable_dim_input_dialog=True)
+    try:
+        yield previous
+    finally:
+        if restore and sw is not None and previous.get("swInputDimValOnCreate") is not None:
+            try:
+                sw.SetUserPreferenceToggle(
+                    SW_PREF_INPUT_DIM_VAL_ON_CREATE,
+                    bool(previous["swInputDimValOnCreate"]),
+                )
+            except Exception:
+                pass
+
+
+def run_with_dialog_watchdog(fn, *, pid=None, timeout_seconds=20.0, poll_interval=0.5):
+    """Run a COM callable on the current STA thread while watching for hidden modal dialogs.
+
+    If the call takes longer than ``timeout_seconds`` and SolidWorks displays a visible
+    ``#32770`` modal dialog, a diagnostic warning is printed immediately with the dialog title.
+    """
+    done = threading.Event()
+    detected_dialogs = []
+
+    def _watch():
+        start = time.monotonic()
+        reported = set()
+        while not done.wait(poll_interval):
+            if time.monotonic() - start < float(timeout_seconds):
+                continue
+            try:
+                dialogs = detect_solidworks_modal_dialogs(pid=pid)
+            except Exception:
+                dialogs = []
+            for dlg in dialogs:
+                key = (dlg["pid"], dlg["title"])
+                if key not in reported:
+                    reported.add(key)
+                    detected_dialogs.append(dlg)
+                    print(
+                        f"[COM WATCHDOG] SolidWorks PID {dlg['pid']} has a visible modal dialog "
+                        f"blocking COM after {time.monotonic() - start:.1f}s: {dlg['title']!r}",
+                        flush=True,
+                    )
+
+    watcher = threading.Thread(target=_watch, daemon=True)
+    watcher.start()
+    try:
+        return fn()
+    finally:
+        done.set()
+        watcher.join(timeout=1.0)
+
+
+def connect_solidworks_live(
+    version=2024,
+    *,
+    wait_seconds=10,
+    allow_attach_fallback=True,
+    silent_mode=True,
+    visible=True,
+    user_control=True,
+    return_metadata=True,
+):
+    """Connect to SolidWorks for live interactive modeling with zombie/dialog diagnostics.
+
+    Unlike default ``connect_solidworks()``, this helper explicitly opts into verified
+    PID/version attach fallback when ROT is temporarily unavailable, enforces visible
+    user-controlled window state, and disables blocking dimension input popups.
+    """
+    windows_before = inspect_solidworks_windows()
+    zombie_pids = [pid for pid, meta in windows_before.items() if not meta.get("has_visible_window")]
+    modal_dialogs = [
+        {"pid": pid, "title": title}
+        for pid, meta in windows_before.items()
+        for title in meta.get("modal_dialogs", [])
+    ]
+
+    prev_env = os.environ.get("SW_ATTACH_EXISTING_DISPATCH")
+    if allow_attach_fallback:
+        os.environ["SW_ATTACH_EXISTING_DISPATCH"] = "1"
+    try:
+        sw, model, metadata = connect_solidworks(
+            version=version,
+            wait_seconds=wait_seconds,
+            visible=visible,
+            user_control=user_control,
+            ensure_visible=True,
+            return_metadata=True,
+        )
+    except SolidWorksConnectionError as exc:
+        if zombie_pids:
+            raise SolidWorksConnectionError(
+                exc.code,
+                exc.stage,
+                f"{exc}; detected headless/zombie SLDWORKS.exe PID(s) with no visible window: {zombie_pids}",
+            ) from exc
+        raise
+    finally:
+        if allow_attach_fallback:
+            if prev_env is None:
+                os.environ.pop("SW_ATTACH_EXISTING_DISPATCH", None)
+            else:
+                os.environ["SW_ATTACH_EXISTING_DISPATCH"] = prev_env
+
+    if silent_mode:
+        configure_silent_automation(sw, disable_dim_input_dialog=True)
+
+    metadata["zombie_pids_detected"] = zombie_pids
+    metadata["modal_dialogs_detected"] = modal_dialogs
+    metadata["silent_mode"] = bool(silent_mode)
+    if return_metadata:
+        return sw, model, metadata
+    return sw, model

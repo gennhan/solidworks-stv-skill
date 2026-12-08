@@ -54,10 +54,14 @@ _CONCEPTS: tuple[tuple[str, ...], ...] = (
     ("替换组件", "替换零件", "replace component"),
     ("排除实体", "删除实体", "排除", "exclude bodies", "exclude body"),
     # 工程图
-    ("工程图", "图纸", "drawing"),
-    ("生成工程图", "创建工程图", "出工程图", "create drawing", "generate drawing"),
-    ("审视工程图", "审查工程图", "检查工程图", "review drawing"),
-    ("读取工程图", "工程图结构", "视图结构", "inspect drawing"),
+    ("工程图", "图纸", "drawing", "stv", "ban ve", "2d"),
+    ("生成工程图", "创建工程图", "出工程图", "create drawing", "generate drawing", "stv drawing"),
+    ("审视工程图", "审查工程图", "检查工程图", "review drawing", "audit", "collision"),
+    ("读取工程图", "工程图结构", "视图结构", "inspect drawing", "plan layout", "layout"),
+    ("剖视图", "局部剖", "移出断面", "section", "broken out", "rib unhatch", "mat cat", "hinh cat"),
+    ("修饰螺纹", "cosmetic thread", "ren quy uoc", "thread"),
+    ("基准面", "参考面", "ref plane", "reference plane", "mat phang"),
+    ("实时建模", "live", "live modeling", "patch annotation", "move annotation"),
     # 运动
     ("运动算例", "运动研究", "motion study"),
     ("旋转马达", "旋转电机", "马达", "motor", "rotary motor"),

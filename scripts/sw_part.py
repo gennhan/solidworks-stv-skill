@@ -522,7 +522,30 @@ def end_sketch(model):
 
 
 @contextmanager
-def sketch(model, plane_name="Front Plane"):
+def add_to_db_context(model, enabled=True):
+    """Context manager to temporarily set SketchManager.AddToDB and always restore it."""
+    sm = model.SketchManager
+    prev = None
+    try:
+        prev = bool(sm.AddToDB)
+    except Exception:
+        prev = None
+    try:
+        sm.AddToDB = bool(enabled)
+    except Exception:
+        pass
+    try:
+        yield sm
+    finally:
+        if prev is not None:
+            try:
+                sm.AddToDB = prev
+            except Exception:
+                pass
+
+
+@contextmanager
+def sketch(model, plane_name="Front Plane", *, add_to_db=False):
     """
     草图上下文管理器。
 
@@ -539,10 +562,22 @@ def sketch(model, plane_name="Front Plane"):
     """
     start_sketch(model, plane_name)
     sketch_ref = None
+    prev_add_to_db = None
+    if add_to_db:
+        try:
+            prev_add_to_db = bool(model.SketchManager.AddToDB)
+            model.SketchManager.AddToDB = True
+        except Exception:
+            prev_add_to_db = None
     try:
         sketch_ref = _capture_sketch_ref(model, source="context")
         yield sketch_ref if sketch_ref else current_sketch_name(model)
     finally:
+        if add_to_db and prev_add_to_db is not None:
+            try:
+                model.SketchManager.AddToDB = prev_add_to_db
+            except Exception:
+                pass
         finished_ref = end_sketch(model)
         if sketch_ref and finished_ref:
             sketch_ref.feature = finished_ref.feature
@@ -1022,3 +1057,541 @@ def rib(model, sketch_name, thickness, direction=True):
     if len(created) > 1:
         raise RuntimeError("InsertRib created multiple rib features; cannot uniquely identify the result")
     return created[0] if created else None
+
+
+# ---------------------------------------------------------------------------
+# Practical 3D Live Modeling Helpers (verified on SW 2024: LJT04.22 / LJT05.06)
+# ---------------------------------------------------------------------------
+
+
+def sketch_centerline(model, x1, y1, x2, y2):
+    """Draw a construction centerline in the active sketch (units: meters)."""
+    return model.SketchManager.CreateCenterLine(x1, y1, 0, x2, y2, 0)
+
+
+def sketch_tangent_arc(model, x1, y1, x2, y2, *, arc_type=1):
+    """Draw a tangent arc in the active sketch (units: meters; arc_type=1 forward)."""
+    return model.SketchManager.CreateTangentArc(x1, y1, 0, x2, y2, 0, int(arc_type))
+
+
+def model_to_sketch_xy(model, x_mm, y_mm, z_mm, *, tolerance_mm=1.0):
+    """Transform a 3D model point (mm) into active sketch coordinates ``(sx, sy)`` in meters.
+
+    Handles SolidWorks ``IMathTransform`` row-vector convention (``p_out = p * R + t``)
+    and verifies the point lies on the active sketch plane within ``tolerance_mm``.
+    """
+    sk = get_com_member(model.SketchManager, "ActiveSketch", default=None)
+    if sk is None:
+        raise RuntimeError("No active sketch for model_to_sketch_xy()")
+    xform = get_com_member(sk, "ModelToSketchTransform")
+    arr = list(get_com_member(xform, "ArrayData"))
+    px, py, pz = float(x_mm) / 1000.0, float(y_mm) / 1000.0, float(z_mm) / 1000.0
+    # SolidWorks row-vector convention: p_out = p * R + t
+    sx = px * arr[0] + py * arr[3] + pz * arr[6] + arr[9]
+    sy = px * arr[1] + py * arr[4] + pz * arr[7] + arr[10]
+    sz = px * arr[2] + py * arr[5] + pz * arr[8] + arr[11]
+    if abs(sz) > 1e-4:
+        sx2 = px * arr[0] + py * arr[1] + pz * arr[2] + arr[9]
+        sy2 = px * arr[3] + py * arr[4] + pz * arr[5] + arr[10]
+        sz2 = px * arr[6] + py * arr[7] + pz * arr[8] + arr[11]
+        if abs(sz2) < abs(sz):
+            sx, sy, sz = sx2, sy2, sz2
+    if abs(sz) * 1000.0 > float(tolerance_mm):
+        raise ValueError(
+            f"Point ({x_mm}, {y_mm}, {z_mm}) mm is off active sketch plane by {sz * 1000.0:.3f} mm"
+        )
+    return float(sx), float(sy)
+
+
+def validate_profile_segments(segments, *, expect_closed=False, closure_tol=0.05):
+    """Pure-Python math pre-check (Gate 1) for structured sketch profile segments.
+
+    Each segment is a dict with ``type`` in
+    ``{"line", "centerline", "arc", "tangent_arc", "circle", "rectangle", "corner_rectangle", "slot"}``.
+    Returns ``{"ok": bool, "errors": [...], "warnings": [...], "contour_segment_count": int}``.
+    """
+    import math
+
+    errors = []
+    warnings = []
+    if not isinstance(segments, (list, tuple)) or len(segments) == 0:
+        return {"ok": False, "errors": ["segments must be a non-empty list"], "warnings": [], "contour_segment_count": 0}
+
+    supported = {"line", "centerline", "arc", "tangent_arc", "circle", "rectangle", "corner_rectangle", "slot"}
+    open_endpoints = []
+    contour_count = 0
+
+    def _dist(a, b):
+        return math.sqrt(sum((float(a[i]) - float(b[i])) ** 2 for i in range(min(len(a), len(b)))))
+
+    for idx, seg in enumerate(segments):
+        if not isinstance(seg, dict):
+            errors.append(f"segment[{idx}] must be a dict")
+            continue
+        stype = str(seg.get("type", "")).strip().lower()
+        if stype not in supported:
+            errors.append(f"segment[{idx}] has unsupported type: {stype!r}")
+            continue
+        is_construction = bool(seg.get("construction", False)) or stype == "centerline"
+
+        if stype in ("line", "centerline", "tangent_arc"):
+            p1, p2 = seg.get("p1"), seg.get("p2")
+            if not (isinstance(p1, (list, tuple)) and isinstance(p2, (list, tuple)) and len(p1) >= 2 and len(p2) >= 2):
+                errors.append(f"segment[{idx}] ({stype}) requires p1 and p2 coordinates")
+                continue
+            if _dist(p1, p2) < 1e-6:
+                errors.append(f"segment[{idx}] ({stype}) has zero length")
+                continue
+            if not is_construction:
+                contour_count += 1
+                open_endpoints.append((tuple(float(v) for v in p1), tuple(float(v) for v in p2)))
+        elif stype == "arc":
+            c, p1, p2 = seg.get("center"), seg.get("start"), seg.get("end")
+            if not (isinstance(c, (list, tuple)) and isinstance(p1, (list, tuple)) and isinstance(p2, (list, tuple))):
+                errors.append(f"segment[{idx}] (arc) requires center, start, and end")
+                continue
+            r1 = _dist(c, p1)
+            r2 = _dist(c, p2)
+            if r1 < 1e-6 or r2 < 1e-6:
+                errors.append(f"segment[{idx}] (arc) has zero radius")
+                continue
+            if abs(r1 - r2) > max(closure_tol, 0.05):
+                errors.append(
+                    f"segment[{idx}] (arc) start/end radii mismatch: r_start={r1:.4f}, r_end={r2:.4f}"
+                )
+                continue
+            if not is_construction:
+                contour_count += 1
+                open_endpoints.append((tuple(float(v) for v in p1), tuple(float(v) for v in p2)))
+        elif stype == "circle":
+            r = seg.get("radius")
+            if seg.get("center") is None or r is None or float(r) <= 0:
+                errors.append(f"segment[{idx}] (circle) requires center and positive radius")
+                continue
+            if not is_construction:
+                contour_count += 1
+        elif stype == "rectangle":
+            if seg.get("center") is None or float(seg.get("width", 0)) <= 0 or float(seg.get("height", 0)) <= 0:
+                errors.append(f"segment[{idx}] (rectangle) requires center, positive width, and positive height")
+                continue
+            if not is_construction:
+                contour_count += 1
+        elif stype == "corner_rectangle":
+            p1, p2 = seg.get("p1"), seg.get("p2")
+            if not (isinstance(p1, (list, tuple)) and isinstance(p2, (list, tuple))):
+                errors.append(f"segment[{idx}] (corner_rectangle) requires p1 and p2")
+                continue
+            if abs(float(p2[0]) - float(p1[0])) < 1e-6 or abs(float(p2[1]) - float(p1[1])) < 1e-6:
+                errors.append(f"segment[{idx}] (corner_rectangle) has zero width or height")
+                continue
+            if not is_construction:
+                contour_count += 1
+        elif stype == "slot":
+            p1, p2, r = seg.get("p1"), seg.get("p2"), seg.get("radius")
+            if not (isinstance(p1, (list, tuple)) and isinstance(p2, (list, tuple))) or r is None or float(r) <= 0:
+                errors.append(f"segment[{idx}] (slot) requires p1, p2, and positive radius")
+                continue
+            if not is_construction:
+                contour_count += 1
+
+    if expect_closed and open_endpoints:
+        # Every vertex in a closed chain of lines/arcs should appear at least twice within closure_tol.
+        all_pts = []
+        for a, b in open_endpoints:
+            all_pts.append(a)
+            all_pts.append(b)
+        dangling = 0
+        for i, pt in enumerate(all_pts):
+            matches = sum(1 for j, other in enumerate(all_pts) if i != j and _dist(pt, other) <= closure_tol)
+            if matches == 0:
+                dangling += 1
+        if dangling > 0:
+            errors.append(
+                f"Expected closed contour but found {dangling} unmatched endpoint(s) (tolerance={closure_tol})"
+            )
+
+    if contour_count == 0:
+        warnings.append("Profile contains only construction/centerline geometry")
+
+    return {
+        "ok": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings,
+        "contour_segment_count": contour_count,
+    }
+
+
+def sketch_profile_segments(model, segments, *, unit="mm", use_model_coords=False, expect_closed=False):
+    """Draw a list of structured profile segments in the active sketch.
+
+    When ``unit='mm'`` (default), coordinates and lengths are converted to meters.
+    When ``use_model_coords=True``, each point ``[x, y, z]`` is transformed through
+    ``model_to_sketch_xy()`` onto the active sketch plane.
+    Returns list of created COM sketch segment objects.
+    """
+    validation = validate_profile_segments(segments, expect_closed=expect_closed)
+    if not validation["ok"]:
+        raise ValueError("Invalid sketch profile: " + "; ".join(validation["errors"]))
+
+    scale = 0.001 if str(unit).lower() == "mm" else 1.0
+
+    def _pt(p):
+        if use_model_coords:
+            if len(p) != 3:
+                raise ValueError(f"use_model_coords=True requires 3D [x, y, z] points, got: {p!r}")
+            mult = 1.0 if str(unit).lower() == "mm" else 1000.0
+            return model_to_sketch_xy(model, float(p[0]) * mult, float(p[1]) * mult, float(p[2]) * mult)
+        return float(p[0]) * scale, float(p[1]) * scale
+
+    created = []
+    for seg in segments:
+        stype = str(seg["type"]).strip().lower()
+        is_construction = bool(seg.get("construction", False))
+        obj = None
+        if stype == "line":
+            x1, y1 = _pt(seg["p1"])
+            x2, y2 = _pt(seg["p2"])
+            obj = sketch_line(model, x1, y1, x2, y2)
+        elif stype == "centerline":
+            x1, y1 = _pt(seg["p1"])
+            x2, y2 = _pt(seg["p2"])
+            obj = sketch_centerline(model, x1, y1, x2, y2)
+        elif stype == "arc":
+            cx, cy = _pt(seg["center"])
+            x1, y1 = _pt(seg["start"])
+            x2, y2 = _pt(seg["end"])
+            obj = sketch_arc(model, cx, cy, x1, y1, x2, y2, direction=int(seg.get("direction", 1)))
+        elif stype == "tangent_arc":
+            x1, y1 = _pt(seg["p1"])
+            x2, y2 = _pt(seg["p2"])
+            obj = sketch_tangent_arc(model, x1, y1, x2, y2, arc_type=int(seg.get("arc_type", 1)))
+        elif stype == "circle":
+            cx, cy = _pt(seg["center"])
+            obj = sketch_circle(model, cx, cy, float(seg["radius"]) * scale)
+        elif stype == "rectangle":
+            cx, cy = _pt(seg["center"])
+            obj = sketch_rectangle(model, cx, cy, float(seg["width"]) * scale, float(seg["height"]) * scale)
+        elif stype == "corner_rectangle":
+            x1, y1 = _pt(seg["p1"])
+            x2, y2 = _pt(seg["p2"])
+            obj = sketch_corner_rectangle(model, x1, y1, x2, y2)
+        elif stype == "slot":
+            x1, y1 = _pt(seg["p1"])
+            x2, y2 = _pt(seg["p2"])
+            obj = sketch_slot(model, x1, y1, x2, y2, float(seg["radius"]) * scale)
+
+        if is_construction and obj is not None and stype != "centerline":
+            try:
+                obj.ConstructionGeometry = True
+            except Exception:
+                pass
+        created.append(obj)
+    return created
+
+
+def create_ref_plane(
+    model,
+    base_plane="Front Plane",
+    *,
+    offset_mm=None,
+    flip_offset=False,
+    angle_deg=None,
+    axis_name=None,
+    name=None,
+):
+    """Create an offset or angled reference plane via ``FeatureManager.InsertRefPlane``.
+
+    - Offset plane: provide ``offset_mm`` (uses ``swRefPlaneReferenceConstraint_Distance = 8``;
+      flips with ``256`` when ``flip_offset=True`` or ``offset_mm < 0``).
+    - Angled plane: provide ``angle_deg`` and ``axis_name`` (axis/edge/sketch line name).
+    Returns the created ``IFeature`` (renamed to ``name`` if provided).
+    """
+    import math
+
+    model.ClearSelection2(True)
+    if not _select_first_candidate(model.Extension, _get_plane_name_candidates(base_plane), "PLANE", append=False, mark=0):
+        raise RuntimeError(f"Failed to select base plane: {base_plane}")
+
+    if angle_deg is not None:
+        if axis_name:
+            selected_axis = (
+                _select_by_id(model.Extension, axis_name, "AXIS", append=True, mark=0)
+                or _select_by_id(model.Extension, axis_name, "EXTSKETCHSEGMENT", append=True, mark=0)
+                or _select_by_id(model.Extension, axis_name, "SKETCHSEGMENT", append=True, mark=0)
+            )
+            if not selected_axis:
+                raise RuntimeError(f"Failed to select rotation axis for angled plane: {axis_name}")
+        # swRefPlaneReferenceConstraint_Angle = 16, Coincident = 4
+        first_constraint = 16
+        angle_rad = math.radians(float(angle_deg))
+        if angle_rad < 0:
+            first_constraint |= 256
+            angle_rad = abs(angle_rad)
+        feat = model.FeatureManager.InsertRefPlane(first_constraint, angle_rad, 4, 0.0, 0, 0.0)
+    else:
+        dist_mm = 0.0 if offset_mm is None else float(offset_mm)
+        flip = bool(flip_offset) or (dist_mm < 0.0)
+        dist_m = abs(dist_mm) / 1000.0
+        # swRefPlaneReferenceConstraint_Distance = 8, OptionFlip = 256
+        constraint = 8 | (256 if flip else 0)
+        feat = model.FeatureManager.InsertRefPlane(constraint, dist_m, 0, 0.0, 0, 0.0)
+
+    model.ClearSelection2(True)
+    if feat is None:
+        raise RuntimeError(f"InsertRefPlane failed from base plane {base_plane!r}")
+    if name:
+        try:
+            feat.Name = str(name)
+        except Exception:
+            pass
+    return feat
+
+
+def revolve_profile_on_plane(
+    model,
+    plane_name,
+    segments,
+    *,
+    angle_deg=360.0,
+    axis_segment=None,
+    feature_name=None,
+    unit="mm",
+    use_model_coords=False,
+):
+    """Feature-level live revolve: draw profile + optional centerline axis on plane and revolve."""
+    import math
+
+    all_segments = list(segments)
+    if axis_segment is not None:
+        seg_copy = dict(axis_segment)
+        seg_copy.setdefault("type", "centerline")
+        all_segments.append(seg_copy)
+
+    with sketch(model, plane_name, add_to_db=True) as sk_ref:
+        sketch_profile_segments(
+            model,
+            all_segments,
+            unit=unit,
+            use_model_coords=use_model_coords,
+            expect_closed=True,
+        )
+
+    feat = revolve_boss(model, sk_ref, math.radians(float(angle_deg)))
+    if feat is None:
+        raise RuntimeError(f"Revolve failed on plane {plane_name!r}")
+    if feature_name:
+        try:
+            feat.Name = str(feature_name)
+        except Exception:
+            pass
+    return feat, sk_ref
+
+
+def add_cosmetic_thread_safe(
+    model,
+    circular_edge,
+    *,
+    major_diameter_mm,
+    blind_depth_mm=None,
+    callout="",
+):
+    """Create a Cosmetic Thread on a circular edge safely on SolidWorks 2024/2026.
+
+    Avoids COM ``Type mismatch (-2147352571)`` by explicitly selecting the edge,
+    converting numeric arguments to float/int, and falling back from
+    ``InsertCosmeticThread3`` to ``InsertCosmeticThread2`` if needed.
+    """
+    model.ClearSelection2(True)
+    if not _select_com_object(circular_edge, append=False, mark=0):
+        raise RuntimeError("Failed to select circular edge for cosmetic thread")
+
+    diam_m = float(major_diameter_mm) / 1000.0
+    if blind_depth_mm is None:
+        # 2 = swCosmeticThreadBlindType_UpToNext
+        blind_type = 2
+        depth_m = 0.0
+    else:
+        # 1 = swCosmeticThreadBlindType_Blind
+        blind_type = 1
+        depth_m = float(blind_depth_mm) / 1000.0
+
+    fm = model.FeatureManager
+    # Try InsertCosmeticThread3(ApplyThread, BlindType, BlindDepth, Diameter, Callout)
+    # and InsertCosmeticThread2(ApplyThread, Diameter, BlindDepth, Callout)
+    attempts = [
+        ("InsertCosmeticThread3", (1, int(blind_type), float(depth_m), float(diam_m), str(callout or ""))),
+        ("InsertCosmeticThread2", (1, float(diam_m), float(depth_m), str(callout or ""))),
+    ]
+    last_exc = None
+    for method_name, args in attempts:
+        fn = getattr(fm, method_name, None)
+        if fn is None:
+            continue
+        try:
+            feat = fn(*args)
+            if feat is not None:
+                model.ClearSelection2(True)
+                return feat
+        except Exception as exc:
+            last_exc = exc
+            continue
+    model.ClearSelection2(True)
+    if last_exc is not None:
+        raise RuntimeError(f"Cosmetic thread creation failed: {last_exc}") from last_exc
+    return None
+
+
+def find_edges_by_geometry(
+    model,
+    *,
+    curve_type=None,
+    radius_mm=None,
+    radius_tol_mm=0.25,
+    x_mm=None,
+    y_mm=None,
+    z_mm=None,
+    pos_tol_mm=0.5,
+    min_length_mm=None,
+    max_length_mm=None,
+):
+    """Query solid body edges by exact 3D geometry (curve type, radius, center/midpoint, length).
+
+    Returns list of ``{"edge": IEdge, "curve_type": "circle"|"line"|"other",
+    "center_mm": (x, y, z), "radius_mm": float|None, "length_mm": float}``.
+    """
+    import math
+
+    bodies = get_com_member(model, "GetBodies2", 0, True, default=None) or []
+    results = []
+    wanted_type = str(curve_type).strip().lower() if curve_type else None
+
+    for body in bodies:
+        edges = get_com_member(body, "GetEdges", default=None) or []
+        for edge in edges:
+            try:
+                curve = get_com_member(edge, "GetCurve", default=None)
+                if curve is None:
+                    continue
+                is_circle = bool(get_com_member(curve, "IsCircle", default=False))
+                is_line = bool(get_com_member(curve, "IsLine", default=False))
+                ctype = "circle" if is_circle else ("line" if is_line else "other")
+                if wanted_type and ctype != wanted_type:
+                    continue
+
+                c_radius_mm = None
+                length_mm = 0.0
+                cx_mm = cy_mm = cz_mm = None
+
+                cparams = get_com_member(edge, "GetCurveParams3", default=None)
+                if cparams is not None:
+                    try:
+                        start_pt = list(get_com_member(cparams, "StartPoint"))
+                        end_pt = list(get_com_member(cparams, "EndPoint"))
+                        length_mm = (
+                            math.sqrt(sum((end_pt[i] - start_pt[i]) ** 2 for i in range(3))) * 1000.0
+                        )
+                        cx_mm = 0.5 * (start_pt[0] + end_pt[0]) * 1000.0
+                        cy_mm = 0.5 * (start_pt[1] + end_pt[1]) * 1000.0
+                        cz_mm = 0.5 * (start_pt[2] + end_pt[2]) * 1000.0
+                    except Exception:
+                        pass
+
+                if is_circle:
+                    circ = get_com_member(curve, "CircleParams", default=None)
+                    if circ and len(circ) >= 7:
+                        cx_mm = float(circ[0]) * 1000.0
+                        cy_mm = float(circ[1]) * 1000.0
+                        cz_mm = float(circ[2]) * 1000.0
+                        c_radius_mm = float(circ[6]) * 1000.0
+                        length_mm = 2.0 * math.pi * c_radius_mm
+
+                if radius_mm is not None:
+                    if c_radius_mm is None or abs(c_radius_mm - float(radius_mm)) > float(radius_tol_mm):
+                        continue
+                if x_mm is not None and (cx_mm is None or abs(cx_mm - float(x_mm)) > float(pos_tol_mm)):
+                    continue
+                if y_mm is not None and (cy_mm is None or abs(cy_mm - float(y_mm)) > float(pos_tol_mm)):
+                    continue
+                if z_mm is not None and (cz_mm is None or abs(cz_mm - float(z_mm)) > float(pos_tol_mm)):
+                    continue
+                if min_length_mm is not None and length_mm < float(min_length_mm):
+                    continue
+                if max_length_mm is not None and length_mm > float(max_length_mm):
+                    continue
+
+                results.append(
+                    {
+                        "edge": edge,
+                        "curve_type": ctype,
+                        "center_mm": (cx_mm, cy_mm, cz_mm),
+                        "radius_mm": c_radius_mm,
+                        "length_mm": length_mm,
+                    }
+                )
+            except Exception:
+                continue
+    return results
+
+
+def select_edges_by_geometry(model, *, append=False, mark=0, **criteria):
+    """Find edges matching geometric criteria and select them in SolidWorks.
+
+    Returns ``(selected_count, matched_entries)``.
+    """
+    matched = find_edges_by_geometry(model, **criteria)
+    if not append:
+        model.ClearSelection2(True)
+    count = 0
+    for idx, entry in enumerate(matched):
+        if _select_com_object(entry["edge"], append=(append or idx > 0), mark=mark):
+            count += 1
+    return count, matched
+
+
+def apply_material_and_stv_properties(
+    model,
+    *,
+    material_name=None,
+    material_db="",
+    description=None,
+    material_label=None,
+    part_filename=None,
+    extra_properties=None,
+):
+    """Apply SolidWorks material and populate STV 2026 Title Block ``$PRPSHEET`` properties."""
+    material_applied = None
+    if material_name:
+        try:
+            model.SetMaterialPropertyName2("", str(material_db or ""), str(material_name))
+            material_applied = True
+        except Exception:
+            material_applied = False
+
+    props = {}
+    if description:
+        props["Description"] = str(description)
+    if material_label:
+        props["Material"] = str(material_label)
+    elif material_name and part_filename:
+        props["Material"] = f'"SW-Material@{part_filename}"'
+    if part_filename:
+        props["Weight"] = f'"SW-Mass@{part_filename}"'
+    if extra_properties:
+        props.update({str(k): str(v) for k, v in extra_properties.items()})
+
+    written = {}
+    if props:
+        ext = model.Extension
+        cpm = ext.CustomPropertyManager("")
+        for key, val in props.items():
+            try:
+                # 30 = swCustomInfoText, 1 = swCustomPropertyDeleteAndAdd
+                res = cpm.Add3(key, 30, val, 1)
+                written[key] = res
+            except Exception:
+                try:
+                    cpm.Set2(key, val)
+                    written[key] = "set2"
+                except Exception as exc:
+                    written[key] = f"error: {exc}"
+    return {"material_applied": material_applied, "properties": written}

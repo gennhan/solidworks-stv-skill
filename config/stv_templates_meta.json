@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0.0",
+  "standard": "STV Mechanical Standard (TCVN/ISO)",
+  "drafting_standard": "ISO-MODIFIED",
+  "projection": "first_angle",
+  "decimal_separator": ",",
+  "default_template_dir": "D:\\Antigravity\\CAD-CAM-CAE\\Template\\Template Solidworks",
+  "sw_preferences": {
+    "swInputDimValOnCreate": { "id": 10, "value": false, "type": "toggle" },
+    "swDisplayCosmeticThreads": { "id": 41, "value": true, "type": "doc_toggle" },
+    "swSeparatorCharacterForDims": { "id": 46, "value": ",", "type": "doc_string" },
+    "swGtolDecimalSeparatorType": { "id": 625, "value": 1, "type": "doc_integer" },
+    "swDimRemoveTrailingZeroes": { "id": 2, "note": "Configured in STV 2026 templates" }
+  },
+  "dimension_tier_spacing_mm": {
+    "first_tier_offset": 10.0,
+    "tier_step": 8.0,
+    "min_text_gap": 1.5
+  },
+  "custom_property_mapping": {
+    "model_prpsheet": {
+      "drawing_no": "SW-File Name(File Name)",
+      "title": "Description",
+      "material": "Material",
+      "weight_kg": "Weight"
+    },
+    "drawing_prp": {
+      "paper_size": "SW-Sheet Format Size(Sheet Format Size)",
+      "scale": "SW-Sheet Scale(Sheet Scale)",
+      "roughness_keys": ["Độ Nhám 0", "Độ Nhám 1", "Độ Nhám 2", "Độ Nhám 3", "Độ Nhám 4"],
+      "default_chamfer": "Vát cạnh",
+      "rev": "Rev 1",
+      "date": "Ngày 1",
+      "description": "Mô Tả 1",
+      "designer": "Thiết Kế 1",
+      "checker": "Kiểm tra 1",
+      "approver": "Xác nhận 1"
+    }
+  },
+  "templates": {
+    "A2": {
+      "filename": "A2 STV 2026.SLDDRW",
+      "sheet_width_mm": 594.0,
+      "sheet_height_mm": 420.0,
+      "orientation": "landscape",
+      "default_scale": [1.0, 10.0],
+      "border_mm": { "x_min": 20.0, "y_min": 10.0, "x_max": 589.0, "y_max": 410.0 },
+      "title_block_mm": { "x_min": 449.0, "y_min": 10.0, "x_max": 589.0, "y_max": 68.0 },
+      "safe_view_zone_mm": { "x_min": 28.0, "y_min": 76.0, "x_max": 580.0, "y_max": 400.0 },
+      "technical_notes_zone_mm": { "x_min": 26.0, "y_min": 16.0, "x_max": 438.0, "y_max": 72.0 },
+      "general_roughness_anchor_mm": { "x": 555.0, "y": 392.0 }
+    },
+    "A3": {
+      "filename": "A3 STV 2026.SLDDRW",
+      "sheet_width_mm": 420.0,
+      "sheet_height_mm": 297.0,
+      "orientation": "landscape",
+      "default_scale": [1.0, 5.0],
+      "border_mm": { "x_min": 20.0, "y_min": 10.0, "x_max": 415.0, "y_max": 287.0 },
+      "title_block_mm": { "x_min": 275.0, "y_min": 10.0, "x_max": 415.0, "y_max": 68.0 },
+      "safe_view_zone_mm": { "x_min": 28.0, "y_min": 74.0, "x_max": 406.0, "y_max": 280.0 },
+      "technical_notes_zone_mm": { "x_min": 26.0, "y_min": 16.0, "x_max": 266.0, "y_max": 68.0 },
+      "general_roughness_anchor_mm": { "x": 388.0, "y": 274.0 }
+    },
+    "A4": {
+      "filename": "A4 STV 2026.SLDDRW",
+      "sheet_width_mm": 297.0,
+      "sheet_height_mm": 210.0,
+      "orientation": "landscape",
+      "default_scale": [1.0, 20.0],
+      "border_mm": { "x_min": 20.0, "y_min": 10.0, "x_max": 292.0, "y_max": 200.0 },
+      "title_block_mm": { "x_min": 152.0, "y_min": 10.0, "x_max": 292.0, "y_max": 68.0 },
+      "safe_view_zone_mm": { "x_min": 26.0, "y_min": 74.0, "x_max": 284.0, "y_max": 192.0 },
+      "technical_notes_zone_mm": { "x_min": 24.0, "y_min": 16.0, "x_max": 146.0, "y_max": 68.0 },
+      "general_roughness_anchor_mm": { "x": 266.0, "y": 186.0 }
+    }
+  }
+}

@@ -56,3 +56,91 @@ def solidworks_processes():
     finally:
         api.CloseHandle(snapshot)
     return result
+
+
+def inspect_solidworks_windows(processes=None):
+    """Inspect top-level windows and modal dialogs for running SLDWORKS.exe PIDs.
+
+    Returns ``{pid: {"year": int|None, "has_visible_window": bool,
+    "window_titles": [str], "modal_dialogs": [str]}}`` on Windows, or ``{}`` elsewhere.
+    """
+    if os.name != "nt":
+        return {}
+    procs = solidworks_processes() if processes is None else processes
+    if not procs:
+        return {}
+
+    info = {
+        int(pid): {
+            "year": year,
+            "has_visible_window": False,
+            "window_titles": [],
+            "modal_dialogs": [],
+        }
+        for pid, year in procs.items()
+    }
+
+    user32 = ctypes.windll.user32
+    EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [EnumWindowsProc, wintypes.LPARAM]
+    user32.EnumWindows.restype = wintypes.BOOL
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    user32.GetWindowTextLengthW.restype = ctypes.c_int
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowTextW.restype = ctypes.c_int
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetClassNameW.restype = ctypes.c_int
+
+    def _callback(hwnd, _lparam):
+        pid_val = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_val))
+        pid_int = int(pid_val.value)
+        if pid_int not in info:
+            return True
+        if not user32.IsWindowVisible(hwnd):
+            return True
+
+        cls_buf = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, cls_buf, 256)
+        cls_name = cls_buf.value
+
+        title_len = user32.GetWindowTextLengthW(hwnd)
+        title = ""
+        if title_len > 0:
+            title_buf = ctypes.create_unicode_buffer(title_len + 1)
+            user32.GetWindowTextW(hwnd, title_buf, title_len + 1)
+            title = title_buf.value.strip()
+
+        entry = info[pid_int]
+        entry["has_visible_window"] = True
+        if title:
+            entry["window_titles"].append(title)
+        if cls_name == "#32770":
+            entry["modal_dialogs"].append(title or "<untitled dialog>")
+        return True
+
+    user32.EnumWindows(EnumWindowsProc(_callback), 0)
+    return info
+
+
+def find_zombie_solidworks_pids(processes=None):
+    """Return SLDWORKS.exe PIDs that have no visible top-level window."""
+    windows = inspect_solidworks_windows(processes=processes)
+    return [pid for pid, meta in windows.items() if not meta.get("has_visible_window")]
+
+
+def detect_solidworks_modal_dialogs(pid=None):
+    """Return list of ``{"pid": int, "title": str}`` for visible #32770 modal dialogs."""
+    windows = inspect_solidworks_windows()
+    dialogs = []
+    for proc_pid, meta in windows.items():
+        if pid is not None and int(proc_pid) != int(pid):
+            continue
+        for title in meta.get("modal_dialogs", []):
+            dialogs.append({"pid": proc_pid, "title": title})
+    return dialogs
+
