@@ -23,6 +23,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 REQUIRED_FILES = [
     "SKILL.md",
     "README.md",
+    "standards/SKILL.md",
+    "references/tcvn_mechanical.md",
+    "references/stv-drawing-templates.md",
     "capabilities.yaml",
     "golden-workflows.yaml",
     "agents/openai.yaml",

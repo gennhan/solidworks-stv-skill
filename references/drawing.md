@@ -1,5 +1,14 @@
 # Engineering Drawing API Reference
 
+## Standard STV 2026 Drawing Templates (A2, A3, A4)
+
+Before creating any 2D drawing, load `references/tcvn_mechanical.md` (routing to `standards/SKILL.md`, STV Mechanical Standard) and `references/stv-drawing-templates.md`. By default, create drawings from the 3 standardized company templates configured in `standards/config/site.local.json` (`D:\Antigravity\CAD-CAM-CAE\Template\Template Solidworks`):
+- `A2 STV 2026.SLDDRW` (594 × 420 mm, Landscape, First Angle, `ISO-MODIFIED`)
+- `A3 STV 2026.SLDDRW` (420 × 297 mm, Landscape, First Angle, `ISO-MODIFIED`)
+- `A4 STV 2026.SLDDRW` (297 × 210 mm, Landscape, First Angle, `ISO-MODIFIED`)
+
+Use `session.new_drawing(paper_size="A3", output_path=...)` or `sw_connect.create_drawing_from_template()` so the `.SLDDRW` template is copied to the target output path before opening (never overwrite the original template files).
+
 ## Creating Views
 
 ### Standard Three Views

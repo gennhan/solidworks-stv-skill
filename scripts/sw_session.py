@@ -12,6 +12,7 @@ try:
     from .sw_connect import (
         close_owned_solidworks,
         connect_solidworks,
+        create_drawing_from_template,
         ensure_visible_user_control,
         get_com_member,
         new_document,
@@ -25,6 +26,7 @@ except ImportError:
     from sw_connect import (
         close_owned_solidworks,
         connect_solidworks,
+        create_drawing_from_template,
         ensure_visible_user_control,
         get_com_member,
         new_document,
@@ -173,9 +175,29 @@ class SolidWorksSession:
         """新建装配体文档。"""
         return self.new("assembly", template_path=template_path)
 
-    def new_drawing(self, template_path=None):
-        """新建工程图文档。"""
+    def new_drawing(self, template_path=None, *, paper_size=None, output_path=None, overwrite=False):
+        """Create a new drawing document.
+
+        When paper_size ('A2', 'A3', 'A4') is specified or template_path points to a .SLDDRW
+        company template, safely copies the STV template before opening so the source file is untouched.
+        """
+        if paper_size is not None or (template_path and str(template_path).lower().endswith(".slddrw")):
+            existing = self._documents()
+            self.model = create_drawing_from_template(
+                self.sw,
+                output_path=output_path,
+                paper_size=paper_size or "A3",
+                template_path=template_path,
+                overwrite=overwrite,
+                max_documents=self.max_documents,
+            )
+            self._remember(self.model, existing)
+            return self.model
         return self.new("drawing", template_path=template_path)
+
+    def new_stv_drawing(self, paper_size="A3", output_path=None, *, overwrite=False):
+        """Create a new 2D drawing from the standardized STV 2026 A2/A3/A4 template."""
+        return self.new_drawing(paper_size=paper_size, output_path=output_path, overwrite=overwrite)
 
     def open(self, file_path, read_only=False, silent=False, raise_on_error=True):
         """

@@ -3,7 +3,10 @@ SolidWorks 连接工具
 提供连接到 SolidWorks 实例的各种方法
 """
 import glob
+import json
 import os
+import re
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -49,6 +52,12 @@ DEFAULT_TEMPLATE_PREFS = {
 }
 
 SW_ALWAYS_USE_DEFAULT_TEMPLATES = 111
+
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+SITE_LOCAL_CONFIG_RELATIVE = Path("standards/config/site.local.json")
+STV_DRAWING_TEMPLATE_DIR_DEFAULT = Path(r"D:\Antigravity\CAD-CAM-CAE\Template\Template Solidworks")
+STV_DRAWING_PAPER_SIZES = ("A2", "A3", "A4")
+DRAWING_TEMPLATE_SUFFIXES = (".slddrw", ".drwdot", ".slddrt")
 
 
 class SolidWorksConnectionError(RuntimeError):
@@ -418,6 +427,155 @@ def get_sw_version(sw):
     major = int(rev.split(".")[0])
     year = major - 8 + 2000
     return {"revision": rev, "year": year, "major": major}
+
+
+def load_site_config(site_config_path=None):
+    """Load machine-local STV configuration from standards/config/site.local.json if present."""
+    candidates = []
+    if site_config_path:
+        candidates.append(Path(_expand_path(str(site_config_path))))
+    env_path = os.environ.get("SW_SITE_CONFIG")
+    if env_path:
+        candidates.append(Path(_expand_path(env_path)))
+    candidates.append(SKILL_ROOT / SITE_LOCAL_CONFIG_RELATIVE)
+    for candidate in candidates:
+        if candidate.is_file():
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8-sig"))
+                if isinstance(data, dict):
+                    return data
+            except (OSError, json.JSONDecodeError):
+                continue
+    return {}
+
+
+def _scan_drawing_templates_in_dir(directory, paper_sizes=STV_DRAWING_PAPER_SIZES):
+    """Scan a directory for A2/A3/A4 SolidWorks drawing templates (.SLDDRW / .DRWDOT / .SLDDRT)."""
+    found = {}
+    root = Path(_expand_path(str(directory)))
+    if not root.is_dir():
+        return found
+    files = sorted(
+        (path for path in root.iterdir() if path.is_file() and path.suffix.casefold() in DRAWING_TEMPLATE_SUFFIXES),
+        key=lambda item: (
+            0 if "stv" in item.stem.casefold() else 1,
+            DRAWING_TEMPLATE_SUFFIXES.index(item.suffix.casefold()),
+            item.name.casefold(),
+        ),
+    )
+    for size in paper_sizes:
+        pattern = re.compile(rf"(?:^|[^a-z0-9]){re.escape(size.lower())}(?:[^a-z0-9]|$)", re.IGNORECASE)
+        for path in files:
+            if pattern.search(path.stem):
+                found[size] = str(path.resolve())
+                break
+    return found
+
+
+def list_company_drawing_templates(*, site_config_path=None, template_dir=None):
+    """Return available company 2D drawing templates keyed by paper size ('A2', 'A3', 'A4')."""
+    templates = {}
+    config = load_site_config(site_config_path=site_config_path)
+    sw_cfg = config.get("solidworks") if isinstance(config.get("solidworks"), dict) else {}
+
+    # 1. Explicit template_dir argument takes highest priority when provided.
+    if template_dir:
+        templates.update(_scan_drawing_templates_in_dir(template_dir))
+
+    # 2. Per-paper-size mapping in standards/config/site.local.json.
+    per_size = sw_cfg.get("template_ban_ve_theo_kho")
+    if isinstance(per_size, dict):
+        for raw_size, raw_path in per_size.items():
+            size = str(raw_size).strip().upper()
+            if size in STV_DRAWING_PAPER_SIZES and size not in templates and raw_path:
+                candidate = Path(_expand_path(str(raw_path)))
+                if candidate.is_file():
+                    templates[size] = str(candidate.resolve())
+
+    # 3. Directory fallback chain: site.local.json dir -> SW_DRAWING_TEMPLATE_DIR -> STV default dir.
+    search_dirs = []
+    if sw_cfg.get("thu_muc_template_ban_ve"):
+        search_dirs.append(sw_cfg["thu_muc_template_ban_ve"])
+    if os.environ.get("SW_DRAWING_TEMPLATE_DIR"):
+        search_dirs.append(os.environ["SW_DRAWING_TEMPLATE_DIR"])
+    search_dirs.append(str(STV_DRAWING_TEMPLATE_DIR_DEFAULT))
+    for directory in search_dirs:
+        if len(templates) == len(STV_DRAWING_PAPER_SIZES):
+            break
+        for size, path in _scan_drawing_templates_in_dir(directory).items():
+            templates.setdefault(size, path)
+    return templates
+
+
+def find_drawing_template(paper_size="A3", *, site_config_path=None, template_dir=None):
+    """Resolve the company 2D drawing template path for paper_size ('A2', 'A3', or 'A4')."""
+    normalized = str(paper_size).strip().upper()
+    if normalized not in STV_DRAWING_PAPER_SIZES:
+        raise ValueError(f"Unsupported STV drawing paper size: {paper_size}. Expected one of {STV_DRAWING_PAPER_SIZES}")
+    templates = list_company_drawing_templates(site_config_path=site_config_path, template_dir=template_dir)
+    return templates.get(normalized)
+
+
+def create_drawing_from_template(
+    sw,
+    output_path=None,
+    *,
+    paper_size="A3",
+    template_path=None,
+    overwrite=False,
+    site_config_path=None,
+    template_dir=None,
+    max_documents=None,
+):
+    """Create a new SolidWorks drawing using an A2/A3/A4 company template (.SLDDRW or .DRWDOT).
+
+    For .SLDDRW template files (such as A2/A3/A4 STV 2026.SLDDRW), copies the template to
+    output_path (or a temporary working file) before opening so the source template is never modified.
+    """
+    resolved_template = None
+    if template_path:
+        resolved_template = _expand_path(str(template_path))
+        if not os.path.isfile(resolved_template):
+            raise FileNotFoundError(f"Drawing template not found: {resolved_template}")
+    else:
+        resolved_template = find_drawing_template(
+            paper_size=paper_size,
+            site_config_path=site_config_path,
+            template_dir=template_dir,
+        )
+        if not resolved_template:
+            resolved_template = find_template(sw, "drawing")
+
+    ext = os.path.splitext(resolved_template)[1].lower()
+    if ext == ".drwdot":
+        return new_document(sw, "drawing", template_path=resolved_template, max_documents=max_documents)
+    if ext != ".slddrw":
+        raise ValueError(f"Unsupported drawing template extension for creation: {resolved_template}")
+
+    preexisting_titles = snapshot_open_documents(sw, strict=True)
+    budget = int(max_documents if max_documents is not None else os.environ.get("SW_MAX_DOCUMENTS", "8"))
+    if budget < 1 or len(preexisting_titles) >= budget:
+        raise SolidWorksConnectionError(
+            "SW_DOCUMENT_BUDGET",
+            "create_drawing_from_template",
+            f"Open document count reached budget ({budget}); please save and close documents from this run",
+        )
+
+    if output_path:
+        target = Path(_expand_path(str(output_path)))
+        if os.path.normcase(str(target.resolve())) == os.path.normcase(str(Path(resolved_template).resolve())):
+            raise ValueError("Refusing to overwrite the source drawing template file")
+        if target.exists() and not overwrite:
+            raise FileExistsError(f"Drawing output already exists and overwrite=False: {target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        fd, temp_name = tempfile.mkstemp(prefix=f"stv_{str(paper_size).upper()}_", suffix=".SLDDRW")
+        os.close(fd)
+        target = Path(temp_name)
+
+    shutil.copy2(resolved_template, target)
+    print(f"Created drawing from template {os.path.basename(resolved_template)} -> {target}")
+    return open_document(sw, str(target), read_only=False, silent=True, raise_on_error=True)
 
 
 def find_template(sw, doc_type="part"):

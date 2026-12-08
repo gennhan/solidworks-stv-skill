@@ -23,7 +23,7 @@ This case study demonstrates the end-to-end "code-driven SolidWorks → native D
 Described using `schemas/drawing_spec.schema.json`:
 
 - Source `.sldprt` / `.sldasm` / sheet-metal model
-- TCVN/ISO drafting standard by default (see `references/tcvn_mechanical.md` in the root skill directory; `GB/T` is reference only unless explicitly requested), sheet size, and projection method (First-Angle by default)
+- STV Mechanical Standard / TCVN-ISO drafting standard by default (see `references/tcvn_mechanical.md` → `standards/SKILL.md` and `references/stv-drawing-templates.md` in the root skill directory; `GB/T` is reference only unless explicitly requested), standardized A2/A3/A4 STV 2026 drawing templates from `standards/config/site.local.json`, and First-Angle projection by default
 - Views, scale, section views, and detail views
 - Required dimensions and hole/slot specifications, quantities, and locations
 - Title block, technical notes, BOM, and delivery outputs

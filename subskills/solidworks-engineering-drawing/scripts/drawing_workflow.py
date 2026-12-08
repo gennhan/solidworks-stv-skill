@@ -336,39 +336,80 @@ def estimate_dimension_text_box(display_dimension, *, padding_m=None) -> dict:
     }
 
 
-def select_drawing_template(candidates, *, paper_size="A3", require_gbt=True) -> dict:
-    """@brief 从本机候选中选择图幅匹配且具有 GB/T 标识的图框模板。
+def get_company_drawing_templates(*, site_config_path=None, template_dir=None) -> dict:
+    """Return available STV 2026 A2/A3/A4 company 2D drawing templates."""
+    try:
+        from scripts.sw_connect import list_company_drawing_templates
+    except ImportError:
+        from sw_connect import list_company_drawing_templates
+    return list_company_drawing_templates(site_config_path=site_config_path, template_dir=template_dir)
 
-    仅把文件名和扩展名作为候选证据，不把命名匹配宣称为模板内容已合规。
+
+def select_drawing_template(candidates, *, paper_size="A3", require_gbt=True) -> dict:
+    """@brief Select a matching sheet format (.slddrt) or company drawing template (.slddrw / .drwdot).
+
+    When require_gbt=True, preserves strict GB/T sheet-format (.slddrt) selection.
+    When require_gbt=False (default STV/TCVN/ISO workflow), also accepts company .slddrw and .drwdot
+    templates (A2/A3/A4 STV 2026.SLDDRW) and prioritizes STV company templates.
     """
     paper_size = str(paper_size).upper()
     if paper_size not in PAPER_SIZES:
-        raise ValueError(f"不支持的图幅: {paper_size}")
+        raise ValueError(f"Unsupported paper size: {paper_size}")
     inspected = []
     for raw_path in candidates or []:
         path = Path(raw_path).expanduser().resolve()
         name = path.stem.casefold()
         compact_name = re.sub(r"[^a-z0-9\u4e00-\u9fff]", "", name)
-        is_format = path.suffix.casefold() == ".slddrt"
-        paper_match = paper_size.casefold() in name
+        suffix = path.suffix.casefold()
+        is_format = suffix == ".slddrt"
+        is_drawing_template = suffix in {".slddrw", ".drwdot"}
+        accepted_kind = is_format if require_gbt else (is_format or is_drawing_template)
+        paper_match = bool(re.search(rf"(?:^|[^a-z0-9]){re.escape(paper_size.casefold())}(?:[^a-z0-9]|$)", name)) or (
+            paper_size.casefold() in name
+        )
         gbt_match = (
             "gbt" in compact_name
             or "国标" in compact_name
             or bool(re.search(r"(?:^|[^a-z0-9])gb(?:t)?(?:[^a-z0-9]|$)", name, re.IGNORECASE))
         )
+        stv_match = "stv" in compact_name or "stv" in str(path).casefold()
         path_text = str(path).casefold()
         localized_candidate = any(token in path_text for token in ("chinese-simplified", "chinese_simplified", "简体中文"))
-        score = int(path.is_file()) * 8 + int(is_format) * 4 + int(paper_match) * 2 + int(gbt_match) + int(localized_candidate) * 2
+        score = (
+            int(path.is_file()) * 8
+            + int(accepted_kind) * 4
+            + int(paper_match) * 2
+            + int(gbt_match)
+            + int(localized_candidate) * 2
+            + (int(stv_match) * 4 if not require_gbt else 0)
+        )
         inspected.append({
             "path": str(path),
             "exists": path.is_file(),
             "is_sheet_format": is_format,
+            "is_drawing_template": is_drawing_template,
+            "template_kind": (
+                "sheet_format"
+                if is_format
+                else "drawing_file"
+                if suffix == ".slddrw"
+                else "drawing_template"
+                if suffix == ".drwdot"
+                else "other"
+            ),
             "paper_match": paper_match,
             "gbt_candidate": gbt_match,
+            "stv_candidate": stv_match,
             "localized_candidate": localized_candidate,
             "score": score,
         })
-    eligible = [item for item in inspected if item["exists"] and item["is_sheet_format"] and item["paper_match"]]
+    eligible = [
+        item
+        for item in inspected
+        if item["exists"]
+        and (item["is_sheet_format"] if require_gbt else (item["is_sheet_format"] or item["is_drawing_template"]))
+        and item["paper_match"]
+    ]
     if require_gbt:
         eligible = [item for item in eligible if item["gbt_candidate"]]
     selected = max(eligible, key=lambda item: (item["score"], item["path"].casefold()), default=None)
@@ -376,6 +417,7 @@ def select_drawing_template(candidates, *, paper_size="A3", require_gbt=True) ->
         "status": "pass" if selected else "blocked",
         "paper_size": paper_size,
         "selected": selected["path"] if selected else None,
+        "selected_kind": selected["template_kind"] if selected else None,
         "candidates": inspected,
         "gbt_content_verified": False,
         "manual_review_required": True,
@@ -1860,20 +1902,38 @@ def export_sheet_to_pdf(model, output_path, sheet_names=None, sw_app=None):
 
 
 def setup_current_sheet(drawing_model, template_candidates, *, paper_size="A3", projection="first_angle", require_gbt=True) -> dict:
-    """@brief 按 DrawingSpec 配置当前图纸页并回读基本配置证据。"""
+    """@brief Configure the active drawing sheet per DrawingSpec and read back configuration evidence."""
     paper_size = str(paper_size).upper()
     projection = str(projection).lower()
     if paper_size not in PAPER_SIZES:
-        raise ValueError(f"不支持的图幅: {paper_size}")
+        raise ValueError(f"Unsupported paper size: {paper_size}")
     if projection not in {"first_angle", "third_angle"}:
-        raise ValueError("projection 必须是 first_angle 或 third_angle")
-    selection = select_drawing_template(template_candidates, paper_size=paper_size, require_gbt=require_gbt)
+        raise ValueError("projection must be first_angle or third_angle")
+    candidates = list(template_candidates or [])
+    if not candidates and not require_gbt:
+        candidates = list(get_company_drawing_templates().values())
+    selection = select_drawing_template(candidates, paper_size=paper_size, require_gbt=require_gbt)
     if not selection["selected"]:
         return {**selection, "status": "blocked", "stage": "preflight", "configured": False, "retryable": True}
     sheet = _safe_member(drawing_model, "GetCurrentSheet")
     sheet_name = str(_safe_member(sheet, "GetName", default="") or "")
     if not sheet_name:
         return {**selection, "status": "blocked", "stage": "preflight", "configured": False, "error_code": "DRAWING_CURRENT_SHEET_MISSING"}
+    # .SLDDRW company templates (e.g. A2/A3/A4 STV 2026.SLDDRW) already carry their embedded
+    # sheet format, ISO-MODIFIED drafting standard, and First-Angle projection; do not pass a
+    # .SLDDRW path to SetupSheet6 (which only accepts .slddrt sheet formats).
+    if selection.get("selected_kind") == "drawing_file":
+        return {
+            **selection,
+            "status": "pass",
+            "stage": "create",
+            "configured": True,
+            "paper_size": paper_size,
+            "projection": projection,
+            "sheet_name": sheet_name,
+            "error_code": None,
+            "manual_review_required": True,
+        }
     try:
         configured = bool(get_com_member(
             drawing_model,

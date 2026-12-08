@@ -28,6 +28,7 @@ RUNTIME_ROOTS = (
     "profiles/drc",
     "references",
     "scripts",
+    "standards",
     "subskills",
     "apps/desktop/cad_workbench",
 )
@@ -36,6 +37,7 @@ SKIPPED_DIRECTORIES = {
     ".git",
     ".pytest_cache",
     "__pycache__",
+    "_sources",
     "bin",
     "build",
     "dist",
@@ -45,6 +47,7 @@ SKIPPED_DIRECTORIES = {
     "release-output",
 }
 SKIPPED_SUFFIXES = {".pyc", ".pyo"}
+SKIPPED_FILENAMES = {".git", "site.local.json"}
 
 
 def _validate_target(root: Path, target: Path) -> None:
@@ -56,9 +59,13 @@ def _validate_target(root: Path, target: Path) -> None:
 
 
 def _is_runtime_file(path: Path, source_root: Path) -> bool:
-    """@brief 排除缓存、构建产物和字节码，只保留可发布源文件。"""
+    """@brief 排除缓存、构建产物、submodule .git 文件和本机私有配置，只保留可发布源文件。"""
     relative = path.relative_to(source_root)
-    return not any(part in SKIPPED_DIRECTORIES for part in relative.parts) and path.suffix.casefold() not in SKIPPED_SUFFIXES
+    return (
+        not any(part in SKIPPED_DIRECTORIES for part in relative.parts)
+        and path.suffix.casefold() not in SKIPPED_SUFFIXES
+        and path.name not in SKIPPED_FILENAMES
+    )
 
 
 def collect_runtime_files(root: Path) -> dict[Path, Path]:

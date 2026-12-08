@@ -24,3 +24,6 @@ apps/desktop/preview_main_window.png
 release-output/
 output/
 exports/
+standards/_sources/
+standards/config/site.local.json
+standards/.git
