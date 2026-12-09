@@ -18,13 +18,13 @@ This structure follows multi-skill repository conventions: the root README serve
 ## Recommended Routing
 
 ```text
-自然语言需求
+Natural language requirements
   -> solidworks-vibecad
-  -> 结构化 design_plan.json
-  -> 按零件类型路由到专项子技能
-  -> 工程图需求连接 solidworks-engineering-drawing
-  -> 父技能 scripts/sw_*.py 执行 SolidWorks COM
-  -> sw_review.run_review() 审查
+  -> Structured design_plan.json
+  -> Route to specialized subskill by part type
+  -> Connect solidworks-engineering-drawing for 2D drawings
+  -> Execute SolidWorks COM via parent skill scripts/sw_*.py
+  -> Review with sw_review.run_review()
 ```
 
 ## When to Use Which Subskill
@@ -115,13 +115,13 @@ When adding a new subskill, maintain this layout:
 
 ```text
 subskills/<skill-name>/
-├── SKILL.md             # AI 调用入口和工作流
-├── README.md            # 人类阅读入口
-├── manifest.yaml        # 索引元数据
-├── scripts/             # 可复用脚本
-├── references/          # 实测经验、避坑和 API 说明
-├── examples/            # 示例输入/输出
-└── agents/              # 可选，不同客户端配置
+├── SKILL.md             # AI invocation entry point and workflow
+├── README.md            # Human-readable overview
+├── manifest.yaml        # Index metadata
+├── scripts/             # Reusable automation scripts
+├── references/          # Verified practices, pitfalls, and API notes
+├── examples/            # Sample inputs/outputs
+└── agents/              # Optional client-specific configuration
 ```
 
 ## Quality Gates

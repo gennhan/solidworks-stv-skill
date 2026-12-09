@@ -56,7 +56,7 @@ python SKILL_DIR/scripts/cad_studio.py doctor
 - When SolidWorks/AutoCAD is not detected, only native formats such as `SLDPRT/SLDASM/SLDDRW/DWG` are blocked; open-format tasks are routed to `headless_open_format_writing` first.
 - For design rule checks or lead-screw/belt motor torque preliminary sizing, read `references/design-rule-check.md` and `references/drive-sizing.md`, using user-provided or verified captured neutral documents as input; missing evidence is flagged as `review_required`, and results must be reviewed by an engineer.
 - To identify hole locations on a drilling panel or plan drawing candidates, read `subskills/solidworks-engineering-drawing/references/drilling-panel-gdt.md`; hole types, datums, and tolerances must not be guessed from geometry, and candidate specifications must not masquerade as verified engineering drawings.
-- When the user requests automated placement of datums, composite feature control frames, or GD&T on drawings, read `subskills/solidworks-engineering-drawing/references/native-gdt.md`. For existing drawings, first inspect targets with `scripts/sw_gdt_copy.py --source 图纸.slddrw --inspect`, then write to a new copy; for generating new drawings from a model, use the existing MCP `solidworks_generate_drawing` or `scripts/sw_drawing_package.py` and supply structured dimensions, basic dimensions, datums, and single/composite frame requirements. Save and reopen in SW2026 to verify native associativity, all tiers, and datum material modifiers; keep source files intact, and visually review the output; do not guess placement for legacy free text.
+- When the user requests automated placement of datums, composite feature control frames, or GD&T on drawings, read `subskills/solidworks-engineering-drawing/references/native-gdt.md`. For existing drawings, first inspect targets with `scripts/sw_gdt_copy.py --source drawing.slddrw --inspect`, then write to a new copy; for generating new drawings from a model, use the existing MCP `solidworks_generate_drawing` or `scripts/sw_drawing_package.py` and supply structured dimensions, basic dimensions, datums, and single/composite frame requirements. Save and reopen in SW2026 to verify native associativity, all tiers, and datum material modifiers; keep source files intact, and visually review the output; do not guess placement for legacy free text.
 - For common datums, datum targets/sub-groups, projected tolerance zones, unequally disposed profile zones, CZ/SZ, limited area/length, and other extended GD&T options, continue reading `subskills/solidworks-engineering-drawing/references/gdt-extended-options.md`, and submit structured members and `options` through the same tool; every member must be verified, and after writing, save and reopen to validate all new semantics.
 - To extract displayed dimension tolerances from a saved model, use `scripts/sw_tolerance_extract.py`; it reads only the active configuration and does not cover hidden dimensions or other configurations; angular, assembly, and drawing extraction still require verification.
 - For batch renaming by custom properties, first generate a read-only preview with `scripts/sw_file_rename.py`; constrained standalone parts can use `scripts/sw_rename_copy.py`, and single-configuration nested assemblies can use `scripts/sw_assembly_rename.py` to create copies in a new directory and reopen for verification. Source files and external where-used references are untouched; drawings, Toolbox components, multi-configuration files, and other unverified references remain blocked. See `references/rename-preview.md` for details.
@@ -78,10 +78,10 @@ Rules:
 Install minimal dependencies per task—do not force-install mesh conversion libraries for standard part modeling; engineering drawing delivery requires PyMuPDF from standard `requirements.txt`:
 
 ```powershell
-# 核心 SolidWorks COM 自动化依赖
+# Core SolidWorks COM automation dependencies
 python -m pip install -r SKILL_DIR\requirements.txt
 
-# 仅在需要 GLB/GLTF/OBJ/STL 网格检查、缩放或转换时安装
+# Only install when GLB/GLTF/OBJ/STL mesh inspection, scaling, or conversion is required
 python -m pip install -r SKILL_DIR\requirements-mesh.txt
 ```
 
@@ -105,11 +105,11 @@ with SolidWorksSession(version=2024, visible=True, keep_open=True, zoom_to_fit=T
         fully_define_sketch(model)
 
     if extrude_boss(model, sketch_name, mm(50)) is None:
-        raise RuntimeError("拉伸失败")
+        raise RuntimeError("Extrude failed")
     if not session.save(model, r"C:\temp\cylinder.sldprt"):
-        raise RuntimeError("保存失败")
+        raise RuntimeError("Save failed")
     if not session.export(model, r"C:\temp\cylinder.step"):
-        raise RuntimeError("导出失败")
+        raise RuntimeError("Export failed")
     # SolidWorks 2024 stays visible (Visible=True, UserControl=True),
     # the document remains open after saving, and ViewZoomtofit2() frames it for live inspection.
 ```
@@ -255,7 +255,7 @@ When the user asks to "enable MCP for SolidWorks", "connect tool calling in Code
    You may supply `document_target` (absolute `path` and SolidWorks
    `process_id`) for active-document write operations on saved files to validate the target; if omitted, the tool falls back to its default active-document behavior.
    If the user explicitly enables per-call `server` approval, have the user run
-   `python scripts/sw_mcp_approve.py approve <请求ID>` on the server when a request ID is returned; stop and report limitations if the target cannot be verified.
+   `python scripts/sw_mcp_approve.py approve <REQUEST_ID>` on the server when a request ID is returned; stop and report limitations if the target cannot be verified.
 6. For CAD-free open-format writing, prefer `cadstudio_write_open_format`; for DFM, Routing, FEA, and complex geometry, call `cadstudio_check_dfm`, `cadstudio_check_routing`, `cadstudio_routing_preflight`, `cadstudio_fea_preflight`, `cadstudio_prepare_fea`, `cadstudio_run_fea`, `cadstudio_run_fea_convergence`, `cadstudio_review_advanced_geometry`, `cadstudio_create_ocp_loft`, and `cadstudio_create_ocp_surface`, respectively; for native SolidWorks operations, call allowlisted `solidworks_*` tools.
 7. Do not expose arbitrary Python/VBA execution tools; new MCP tools should reuse verified wrappers from `scripts/sw_*.py`.
 8. SolidWorks COM operations must execute serially; the MCP server uses an internal global lock to minimize desktop session contention.
@@ -288,8 +288,8 @@ Example:
 ```python
 from sw_macro_guard import build_prompt, fallback_macro_for_request, validate_vba_macro
 
-prompt = build_prompt("画一个 50mm 圆柱", model_name="claude")
-macro = fallback_macro_for_request("画一个 50mm 圆柱")
+prompt = build_prompt("Create a 50mm cylinder", model_name="claude")
+macro = fallback_macro_for_request("Create a 50mm cylinder")
 result = validate_vba_macro(macro)
 assert result.ok, result.issues
 ```
@@ -298,7 +298,7 @@ assert result.ok, result.issues
 
 When a task requires calling a SolidWorks API not yet wrapped in `scripts/`:
 
-1. First read `references/api-lookup.md` and run `python SKILL_DIR/scripts/sw_api_lookup.py 接口 方法` to query the target version's local type library and official documentation; pass `--version 2024` when the target year is known and `--process-id` for multi-instance setups. Confirm signatures, units, prerequisites, and version differences.
+1. First read `references/api-lookup.md` and run `python SKILL_DIR/scripts/sw_api_lookup.py <Interface> <Member>` to query the target version's local type library and official documentation; pass `--version 2024` when the target year is known and `--process-id` for multi-instance setups. Confirm signatures, units, prerequisites, and version differences.
 2. Never guess APIs from memory—especially long-argument COM methods, `VARIANT` / by-ref parameters, enum values, selection marks, and `SaveAs`-family methods.
 3. Keep scripts minimal and runnable, checking every step's return value for `None` / `False`.
 4. After implementation, actually execute the script, save or export target files, and generate preview images and a review report with `sw_review.py`.
@@ -306,7 +306,7 @@ When a task requires calling a SolidWorks API not yet wrapped in `scripts/`:
 
 Lookup accesses official SolidWorks documentation by default, falling back to anonymous Parallel queries when direct official fetch fails and no cache exists; only public version, interface, member, and official URLs are sent. `--offline` or `SW_API_LOOKUP_NETWORK=off` disables network access for this tool; `--no-parallel` or `SW_API_LOOKUP_PARALLEL=off` disables Parallel only. Offline mode uses local help and previously cached results—pay attention to version evidence and fetch timestamps. When documentation is insufficient, the client's built-in search may be used within client-permitted limits for public API identifiers only; client network permissions are controlled by the client. Interface declarations, official docs, and live-machine behavior must be assessed separately—never claim verified compatibility without target-version or runtime validation.
 
-When a natural-language task does not name specific APIs, first run `python SKILL_DIR/scripts/sw_api_lookup.py --task "任务描述"` to automatically look up common candidates; candidates are not mandatory solutions. When no candidates match or planning identifies other APIs, determine interfaces and members from existing wrappers first, then query each for the target version—never send the full task text to third-party services.
+When a natural-language task does not name specific APIs, first run `python SKILL_DIR/scripts/sw_api_lookup.py --task "<task description>"` to automatically look up common candidates; candidates are not mandatory solutions. When no candidates match or planning identifies other APIs, determine interfaces and members from existing wrappers first, then query each for the target version—never send the full task text to third-party services.
 
 ## Result Self-Review
 
@@ -343,7 +343,7 @@ print(report["evaluation"])
 - **Adding Components**: Prefer `sw_assembly.add_component()` for assemblies; `AddComponent4` may return `None` in Chinese-edition SW2024, so the wrapper falls back to `AddComponent5`, silently opening the part and reactivating the assembly before retrying
 - **Appearance**: For color-critical models, prefer splitting into multi-part assemblies; material arrays must be marshaled as `SAFEARRAY(double)` and verified by reading back RGB values
 - **VARIANT**: By-ref parameters must be wrapped with `VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)`
-- **Reference Plane Names**: `start_sketch()` automatically supports both English "Front/Top/Right Plane" and Chinese "前视/上视/右视基准面"
+- **Reference Plane Names**: `start_sketch()` automatically supports both English ("Front/Top/Right Plane") and localized Chinese SolidWorks reference plane names.
 - **Sketch Coordinates**: Defined in the Sketch plane's local coordinate system, in meters
 - **Kinematic Assemblies**: Resolve components before selecting Mate entities; `GetCorresponding()` maps part-level faces/features into assembly context; Concentric Mates default to unlocked rotation
 - **Motion Study**: `swmotionstudy.tlb` must be loaded; under pywin32, `CreateMotionStudy` / `Activate` / `Calculate` may appear as properties—prefer `sw_motion.motion_member()` for compatibility

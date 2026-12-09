@@ -1,3 +1,4 @@
+# Optional headless OCCT open-format geometry dependencies
 cadquery-ocp>=7.9,<8
 trimesh>=4.0
 numpy>=1.20

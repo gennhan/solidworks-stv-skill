@@ -1,7 +1,6 @@
-# runtime 配置模板
+# Runtime Configuration Template
 
-`config/runtime.example.json` 是 Golden 工作流的可选运行配置模板。复制到任意位置后按需修改，
-用 `--runtime-config <path>` 传给用例脚本。
+`config/runtime.example.json` is an optional runtime configuration template for Golden workflows. Copy it to any location, customize as needed, and pass `--runtime-config <path>` to the runner script:
 
 ```bash
 python tests/solidworks_golden_workflow.py \
@@ -11,57 +10,53 @@ python tests/solidworks_golden_workflow.py \
   --runtime-config config/runtime.example.json
 ```
 
-## 字段白名单
+## Field Allowlist
 
-配置只允许下面这些字段。**任何未知字段都会被拒绝**（`BLOCKED: runtime-config 含未知或禁止的字段`），
-这是刻意的：该文件不能用于修改 SolidWorks 版本、几何公差或跳过审查。
+Only the fields listed below are permitted. **Any unknown field is rejected (`BLOCKED`)** by design—this file cannot override the SolidWorks version, geometric tolerances, or review gates.
 
-| 字段 | 类型 | 缺省 | 说明 |
+| Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `part_template` | string \| null | `null` | 零件模板 `.prtdot`；`null` 表示从 SolidWorks 用户偏好自动探测 |
-| `assembly_template` | string \| null | `null` | 装配模板 `.asmdot`；**仅装配类用例（`native_extension=SLDASM`）接受该字段** |
-| `material_database` | string \| null | `null` | 材料库 `.sldmat`；`null` 表示从安装目录自动探测 |
-| `connect_timeout_seconds` | int | `60` | 连接 SolidWorks 超时，允许 `5..120` |
-| `cleanup_timeout_seconds` | int | `30` | 关闭与清理超时，允许 `5..60` |
+| `part_template` | string \| null | `null` | Part template `.prtdot`; `null` auto-detects from SolidWorks user preferences |
+| `assembly_template` | string \| null | `null` | Assembly template `.asmdot`; accepted only by assembly workflows (`native_extension=SLDASM`) |
+| `material_database` | string \| null | `null` | Material library `.sldmat`; `null` auto-detects from the installation directory |
+| `connect_timeout_seconds` | int | `60` | SolidWorks connection timeout (`5..120`) |
+| `cleanup_timeout_seconds` | int | `30` | Close and cleanup timeout (`5..60`) |
 
-## 路径解析规则
+## Path Resolution Rules
 
-- **相对路径**以**配置文件所在目录**为基准解析，便于随项目一起搬运；
-- **绝对路径**原样使用；
-- 非 `null` 的模板与材料库路径必须是**真实存在的文件**且扩展名匹配，否则立即 `BLOCKED`，
-  不会静默回退。
+- **Relative paths** resolve relative to the directory containing the config file.
+- **Absolute paths** are used as-is.
+- Any non-`null` template or material database path must exist on disk with a matching extension; otherwise the run immediately returns `BLOCKED` without silent fallback.
 
-因此本模板默认全部写 `null`——即"全部自动探测"，这在任何一台正确安装 SolidWorks 的机器上都应可用。
-只有自动探测失败时，才需要填成具体路径。
+Default values are `null` ("auto-detect everything"), which works on any standard SolidWorks installation. Set explicit paths only when auto-detection fails.
 
-## 填写示例（请替换为你的实际路径）
+## Example Configuration
 
 ```jsonc
 {
-  "part_template": "relative/to/this/file/templates/gb_part.prtdot",
-  "assembly_template": "C:\\ProgramData\\SolidWorks\\SOLIDWORKS 2026\\templates\\gb_assembly.asmdot",
-  "material_database": "C:\\ProgramData\\SolidWorks\\SOLIDWORKS 2026\\lang\\chinese-simplified\\sldmaterials\\solidworks materials.sldmat",
+  "part_template": "relative/to/this/file/templates/part.prtdot",
+  "assembly_template": "C:\\ProgramData\\SolidWorks\\SOLIDWORKS 2024\\templates\\Assembly.ASMDOT",
+  "material_database": "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\lang\\english\\sldmaterials\\solidworks materials.sldmat",
   "connect_timeout_seconds": 90,
   "cleanup_timeout_seconds": 30
 }
 ```
 
-> 模板里的 SolidWorks 版本号目录（如 `SOLIDWORKS 2026`）随安装而异，不要直接照抄。
-> 本仓库此前使用的本机配置含开发者专属盘符，**不会**以任何形式写入公开示例。
+> Adjust the SolidWorks version directory (`SOLIDWORKS 2024` / `SOLIDWORKS 2026`) to match your local machine.
 
-## 自动探测的兜底逻辑
+## Auto-Detection Fallback Order
 
-| 项 | 兜底顺序 |
+| Item | Resolution Order |
 | --- | --- |
-| 模板 | 配置值 → SolidWorks 用户偏好中的默认模板 |
-| 材料库 | 配置值 → 安装目录下 `lang/english/sldmaterials` → `lang/chinese-simplified/sldmaterials` |
-| 类型库 | 见 `docs/architecture/` 与 `scripts/sw_capability_probe.py`：注册表/快捷方式发现 → `SOLIDWORKS_TYPELIB_DIRS` → 通用安装路径 |
+| Templates | Explicit config value -> SolidWorks user preference default template |
+| Material library | Explicit config value -> `lang/english/sldmaterials` -> `lang/chinese-simplified/sldmaterials` |
+| Type libraries | Registry/shortcut discovery -> `SOLIDWORKS_TYPELIB_DIRS` -> common installation paths |
 
-## 环境变量
+## Environment Variables
 
-| 变量 | 用途 |
+| Variable | Purpose |
 | --- | --- |
-| `SOLIDWORKS_TYPELIB_DIRS` | 非标准安装位置下，显式指定类型库与模板所在目录（`os.pathsep` 分隔） |
-| `CADSTUDIO_SOLVER_DIRS` | 显式指定 CalculiX 求解器根目录（`os.pathsep` 分隔） |
+| `SOLIDWORKS_TYPELIB_DIRS` | Explicit `os.pathsep`-delimited directories for type libraries and templates on non-standard installations |
+| `CADSTUDIO_SOLVER_DIRS` | Explicit `os.pathsep`-delimited root directories for CalculiX (`ccx.exe`) |
 
-这两个变量只影响**发现顺序**，不改变任何几何、公差或验收判据。
+These variables affect discovery order only and never alter geometry, tolerances, or acceptance gates.

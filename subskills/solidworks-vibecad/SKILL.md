@@ -10,7 +10,7 @@ description: SolidWorks VibeCAD parametric design planning subskill. Converts na
 This subskill turns natural-language design ideas into executable, reviewable SolidWorks parametric design plans. Rather than generating throwaway VBA macros, it codifies repetitive mechanical design into:
 
 ```text
-行业知识库 + 参数 schema + 提示词模板 + 稳定 API 封装 + 自动审查
+Domain knowledge base + parameter schema + prompt templates + stable API wrappers + automated review
 ```
 
 The LLM interprets intent and fills in parameters; SolidWorks APIs handle deterministic execution; the knowledge base enforces engineering soundness; and the review pipeline prevents "looks successful but geometrically wrong" deliverables.

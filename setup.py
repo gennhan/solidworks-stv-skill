@@ -1,4 +1,4 @@
-"""保留 setuptools 安装入口，客户端技能安装由 install.js 管理。"""
+"""Retains the setuptools entry point; AI client skill installation is managed by install.js."""
 from pathlib import Path
 import re
 

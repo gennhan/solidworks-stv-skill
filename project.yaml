@@ -1,38 +1,42 @@
-# MICU AI 资源库项目元数据
-# 用于 zuoliangyu/micu-ai-lib 聚合展示。
+# Project Metadata (SolidWorks Automation Skill - STV Edition)
 
-name: SolidWorks Automation Skill
-authors: [wzyn20051216, zuoliangyu]
+name: SolidWorks Automation Skill (STV Edition)
+authors: [gennhan, wzyn20051216, zuoliangyu]
 category: Tool
-tags: [SolidWorks, CAD, AutoCAD, Desktop, Tauri, React, MCP, Python, COM, Automation, VibeCAD, Subskills]
-status: in-progress
-updated: 2026-10-27
-summary: 面向 Codex、Claude 与 OpenClaw 的 SolidWorks 自动化技能总仓，支持零件建模、装配、工程图、导出、自审查、本地 MCP 工具调用；桌面端为 Tauri + React 的 CAD Studio（早期 PySide6 原型已归档为遗留）。
+tags: [SolidWorks, CAD, STV, TCVN, ISO, AutoCAD, Desktop, Tauri, React, MCP, Python, COM, Automation, VibeCAD, Subskills]
+status: active
+updated: 2026-12-09
+summary: SolidWorks automation skill and MCP toolkit for Antigravity, Codex, Claude, and Cursor—supporting live SolidWorks 2024 3D modeling, STV 2026 (TCVN/ISO) 2D engineering drawings, assemblies, exports, self-review, local MCP tool calling, and the Tauri + React CAD Studio desktop workbench.
 
 cover: assets/douyin-balance.jpg
 readme: README.md
 
 links:
-  github: https://github.com/wzyn20051216/solidworks-automation-skill
+  github: https://github.com/gennhan/solidworks-stv-skill
+  upstream: https://github.com/wzyn20051216/solidworks-automation-skill
 
 subskills:
+  - name: solidworks-live-modeling
+    status: stable
+    path: .agents/skills/solidworks-live-modeling
+    summary: Live step-by-step 3D modeling and STV 2026 (TCVN/ISO) A2/A3/A4 2D engineering drawings on SolidWorks 2024 with automated PyMuPDF collision & decimal-comma auditing.
   - name: solidworks-vibecad
     status: experimental
     path: subskills/solidworks-vibecad
-    summary: 自然语言需求到参数化设计计划、制造规则检查、执行摘要和审查门禁。
+    summary: Natural language requirements to parametric design plan, manufacturability rule checks, execution summary, and review gates.
   - name: solidworks-fillet-chamfer-cnc
     status: stable
     path: subskills/solidworks-fillet-chamfer-cnc
-    summary: CNC 安装座、参数/碰撞预检、语义选边、有界尺寸降级、孔槽和圆角口袋。
+    summary: CNC mounting brackets, parameter/collision pre-checks, semantic edge selection, bounded dimension fallback, holes/slots, and filleted pockets.
   - name: solidworks-threaded-holes
     status: stable
     path: subskills/solidworks-threaded-holes
-    summary: M3-M12 螺纹孔、攻丝底孔、孔口倒角、螺纹属性和 STEP 输出。
+    summary: M3-M12 threaded holes, tap drill holes, hole-edge chamfers, thread properties, and STEP output.
   - name: solidworks-engineering-drawing
     status: pilot
     path: subskills/solidworks-engineering-drawing
-    summary: GB/T 第一角零件图/装配图、尺寸链、孔表、BOM、PDF/BMP 证据和制造交付审视。
+    summary: STV / TCVN / ISO (and GB/T reference) first-angle part/assembly drawings, dimension chains, hole tables, BOM, PDF/BMP evidence, and manufacturing delivery review.
   - name: autocad-automation
     status: stable
     path: subskills/autocad-automation
-    summary: AutoCAD DWG/DXF 二维绘图、线稿矢量化、图层/文字/标注处理、导出和图纸自检。
+    summary: AutoCAD DWG/DXF 2D drafting, line-art vectorization, layer/text/dimension handling, export, and drawing self-checks.

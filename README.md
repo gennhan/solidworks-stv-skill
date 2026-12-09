@@ -1,26 +1,26 @@
-# SolidWorks Automation Skill
+# SolidWorks Automation Skill (STV Edition)
 
-**AI Skill + MCP toolkit for reliable desktop CAD automation.**
+**AI Skill + MCP toolkit for reliable desktop CAD automation — with STV Mechanical Standard (TCVN / ISO) & SolidWorks 2024 Live 3D/2D workflows.**
 
-Enables agents such as Codex, Claude, and Cursor to drive real CAD software via natural language with execution verification and tracing.
+Enables agents such as Antigravity, Codex, Claude, and Cursor to drive real CAD software via natural language with execution verification, STV 2026 engineering drawing standards, and structured tracing.
 
 > Tool success is not treated as task success.
 
 A successful tool call does not mean the task is genuinely complete; tasks requiring review are verified before delivery.
 
-The current release is **v2.2.0**. This release delivers real-time SolidWorks execution previews, AutoCAD Chinese font support and DXF drafting check reports, plus improvements to Codex read-only permissions, Rib features, optional instance-attach fallback, and hole failure diagnostics. Engineering stage review remains in place. The Skill ZIP, MCPB, and CAD Studio installer and portable builds share the same runtime version. See the [v2.2.0 Release Notes](docs/releases/v2.2.0.md) for downloads and upgrades.
+This repository (`gennhan/solidworks-stv-skill`, forked from `wzyn20051216/solidworks-automation-skill`) integrates the **STV Mechanical Standard v1.1.0 (TCVN / ISO)** git submodule (`standards/`), company **A2 / A3 / A4 STV 2026** 2D drawing templates, **12 feature-level `solidworks_live_*` MCP tools** for visible step-by-step SolidWorks 2024 modeling and 2-pass STV drawings, and automated **PyMuPDF** collision & decimal-comma auditing. The base runtime is **v2.2.0** (see [v2.2.0 Release Notes](docs/releases/v2.2.0.md)).
 
 CAD Studio uniformly verifies across production executors that delivered files were newly created or modified during the current run; stale files are rejected, and insufficient evidence transitions to pending review. See [Current-Run Delivery Freshness Gate](references/delivery-freshness.md) for scan scope, compatibility, and validation methods.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![GitHub Release](https://img.shields.io/github/v/release/wzyn20051216/solidworks-automation-skill)](https://github.com/wzyn20051216/solidworks-automation-skill/releases)
-[![GitHub Stars](https://img.shields.io/github/stars/wzyn20051216/solidworks-automation-skill?style=flat)](https://github.com/wzyn20051216/solidworks-automation-skill)
+[![GitHub Release](https://img.shields.io/github/v/release/gennhan/solidworks-stv-skill)](https://github.com/gennhan/solidworks-stv-skill/releases)
+[![GitHub Stars](https://img.shields.io/github/stars/gennhan/solidworks-stv-skill?style=flat)](https://github.com/gennhan/solidworks-stv-skill)
 [![MCP](https://img.shields.io/badge/MCP-stdio--server-blue)](mcp-server/README.md)
-[![CI](https://github.com/wzyn20051216/solidworks-automation-skill/actions/workflows/windows-release.yml/badge.svg)](https://github.com/wzyn20051216/solidworks-automation-skill/actions/workflows/windows-release.yml)
+[![CI](https://github.com/gennhan/solidworks-stv-skill/actions/workflows/windows-release.yml/badge.svg)](https://github.com/gennhan/solidworks-stv-skill/actions/workflows/windows-release.yml)
 
 ```text
-User → Agent (Codex / Claude / Cursor) → Skill / MCP → Execution Core → CAD → Artifacts + Evidence
+User -> Agent (Antigravity / Codex / Claude / Cursor) -> Skill / MCP -> Execution Core -> CAD -> Artifacts + Evidence
 ```
 
 The AI handles intent understanding, API lookup, and step planning; the Execution Core ensures traceable, verifiable, and recoverable execution.
@@ -58,15 +58,15 @@ Install Python dependencies:
 
 ```powershell
 python -m pip install -r requirements.txt
-# 只有开放格式（OCCT）能力才需要：
+# Only required for headless open-format (OCCT) capabilities:
 python -m pip install -r requirements-occt.txt
 ```
 
 Read-only environment diagnostics (will not open or close CAD):
 
 ```powershell
-python scripts/cad_doctor.py           # 发现的安装路径、版本、COM 注册状态
-python scripts/sw_capability_probe.py  # 类型库与能力清单
+python scripts/cad_doctor.py           # Installed paths, versions, and COM registration status
+python scripts/sw_capability_probe.py  # Type libraries and capability inventory
 ```
 
 Templates and material libraries are **auto-detected by default**—no hardcoded paths are needed. Only non-standard installation locations require
@@ -112,13 +112,13 @@ If `npx` is unavailable in your network environment, clone via Option 2 below an
 
 ### Option 2 — MCP
 
-Windows desktop clients supporting MCPB can import the standard `.mcpb` extension from the releases page. If the current release does not yet attach this file, you can build it from a Git checkout. See [MCPB Extension Guide](mcp-server/README.md#windows-mcpb-扩展) for initial setup, `uv` preparation, and build instructions.
+Windows desktop clients supporting MCPB can import the standard `.mcpb` extension from the releases page. If the current release does not yet attach this file, you can build it from a Git checkout. See [MCPB Extension Guide](mcp-server/README.md#windows-mcpb-extension) for initial setup, `uv` preparation, and build instructions.
 
 ```powershell
-git clone https://github.com/wzyn20051216/solidworks-automation-skill.git
-cd solidworks-automation-skill
+git clone --recurse-submodules https://github.com/gennhan/solidworks-stv-skill.git
+cd solidworks-stv-skill
 python -m pip install -r requirements.txt -r mcp-server/requirements.txt
-node mcp-server/register_all_ai_mcp.js --help          # 查看全部参数
+node mcp-server/register_all_ai_mcp.js --help          # Show all options
 node mcp-server/register_all_ai_mcp.js --clients codex,claude-code,cursor
 ```
 
@@ -172,7 +172,7 @@ User / Agent
   ↓
 Skill / MCP
   ↓
-Execution Core（Capability · Verification · Recovery Decision · Trace）
+Execution Core (Capability · Verification · Recovery Decision · Trace)
   ↓
 Backend Router
   ↓
@@ -189,8 +189,8 @@ Artifacts + Evidence
 - **Capability Gap** = when a capability is missing, returns a structured `CAPABILITY_GAP` back to the Agent for lookup instead of saying "cannot do":
 
   ```text
-  Existing Tools → Tool Composition → Backend Fallback → Capability Gap
-    → Agent 查 references / 官方 API / SDK → 最小实现 → Verification
+  Existing Tools -> Tool Composition -> Backend Fallback -> Capability Gap
+    -> Agent looks up references / official API / SDK -> Minimal Implementation -> Verification
   ```
 
   Execution Core itself **never automatically goes online to execute unknown code**.
@@ -327,24 +327,11 @@ The [`examples/`](examples/) directory contains runnable examples ranging from b
 
 ---
 
-## License & Community
+## License & Attribution
 
-[MIT](LICENSE) · [GitHub Issues](https://github.com/wzyn20051216/solidworks-automation-skill/issues) · [Star History](https://star-history.com/#wzyn20051216/solidworks-automation-skill&Date)
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=wzyn20051216/solidworks-automation-skill&amp;type=Date&amp;theme=dark">
-  <img src="https://api.star-history.com/svg?repos=wzyn20051216/solidworks-automation-skill&amp;type=Date" alt="SolidWorks Automation Skill Star History" width="960">
-</picture>
+[MIT](LICENSE) · [GitHub Issues](https://github.com/gennhan/solidworks-stv-skill/issues) · Upstream: [wzyn20051216/solidworks-automation-skill](https://github.com/wzyn20051216/solidworks-automation-skill)
 
 ---
-
-## English
-
-**SolidWorks Automation Skill** is an AI Skill + MCP toolkit for reliable desktop CAD automation. Codex, Claude, Cursor, and other agents drive real SolidWorks / CAD workflows through natural language, with verification, deterministic recovery decisions, and execution tracing. Three peer entry points — Skill, MCP, and CAD Studio — share one capability registry (`capabilities.yaml`). **Choose one; no extra runtime service is required.** See Quick Start above.
-
----
-
-<sub>Follow Douyin @balance. · Ongoing updates on embedded development, SolidWorks automation, and AI-assisted engineering practice</sub>
 
 ### Assembly Interference Check API
 

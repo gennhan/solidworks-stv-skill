@@ -1,16 +1,16 @@
-# 安全策略
+# Security Policy
 
-## 支持版本
+## Supported Versions
 
-安全修复优先覆盖 GitHub Releases 中最新的 CAD Studio 版本和 `main` 分支。
+Security fixes prioritize the latest CAD Studio release on GitHub Releases and the `main` branch.
 
-## 报告漏洞
+## Reporting a Vulnerability
 
-请使用 GitHub Security Advisory 私下报告可能导致凭据泄露、任意文件写入、命令注入、审批绕过或不受控 CAD 自动化的问题。不要在公开 Issue 中附带 API Key、公司图纸、任务队列或完整日志。
+Please use GitHub Security Advisories to privately report vulnerabilities that could lead to credential exposure, arbitrary file writes, command injection, approval bypass, or uncontrolled CAD automation. Do not attach API keys, proprietary company drawings, task queues, or raw logs to public Issues.
 
-## 信任边界
+## Trust Boundaries
 
-- CAD Studio 不保存 AI API Key；认证由 Agent CLI 或 CC Switch 管理。
-- CAD、跨目录、网络、删除和 Git 推送属于危险能力，必须经过策略门禁。
-- AI 输出不能替代机械工程师的尺寸、材料、载荷、安全和制造复核。
-- 官方开源构建目前未提供商业代码签名，下载后应核对 GitHub Release SHA-256。
+- CAD Studio does not store AI API keys; authentication is managed by the configured Agent CLI or CC Switch.
+- CAD writes, cross-directory writes, external network access, file deletion, and Git pushes are treated as high-risk capabilities and require policy gating.
+- AI outputs never replace a mechanical engineer's review of dimensions, tolerances, materials, loads, safety factors, and manufacturing release.
+- Open-source community builds do not currently include commercial Authenticode signing; verify the GitHub Release SHA-256 checksum after downloading.

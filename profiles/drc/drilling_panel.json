@@ -1,7 +1,7 @@
 {
   "schema": "cadstudio.drc-profile",
   "id": "drilling-panel",
-  "description": "非标钻孔台面板：孔边距≥2×半径、孔间距≥2×大孔半径、孔间腹板≥3、螺纹啮合≥1.5×公称。",
+  "description": "Custom drilling plate: hole-edge distance >= 2*R, hole spacing >= 2*R_max, web between holes >= 3 mm, thread engagement >= 1.5*D.",
   "thresholds": {
     "holeEdgeDistanceRatio": 1.0,
     "holeEdgeDistanceMinMm": 3.0,
@@ -19,7 +19,7 @@
       "operator": "lt",
       "value": 3.0,
       "severity": "warning",
-      "message": "孔径小于3mm，钻孔面板注意钻头刚性"
+      "message": "Hole diameter < 3 mm; verify drill bit rigidity on drilling panel"
     }
   ]
 }

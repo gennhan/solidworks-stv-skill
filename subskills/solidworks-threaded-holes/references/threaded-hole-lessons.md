@@ -33,7 +33,7 @@ Corrected M6×1 right-hand internal threads succeeded in live testing on SolidWo
 Tap-drill Cuts, real `Thread` features, and `CosmeticThread` features use three distinct enumerations that must never be mixed:
 
 ```text
-底孔 FeatureCut4:
+Tap drill hole FeatureCut4:
   Blind      = swEndCondBlind (0)
   ThroughAll = swEndCondThroughAll (1)
 

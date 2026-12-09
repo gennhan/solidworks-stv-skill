@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * @file SolidWorks Automation Skill 安装器。
+ * @file SolidWorks Automation Skill installer.
  *
- * 设计原则（2026-10-28 重写，修复此前会静默删除用户目录的缺陷）：
- *   1. 绝不删除用户已有目录。目标已存在且不是本仓库的 git 检出时默认拒绝并说明；
- *      只有显式 --force-reinstall 才把旧目录**重命名**为 <dir>.bak-<时间戳> 后再安装。
- *   2. 不猜客户端。默认只装到「已经存在 skills 目录」的客户端，且绝不凭空创建目录；
- *      要装到指定客户端用 --target。一个都没检测到时给出可复制的命令，而不是替你创建。
- *   3. 自动配置依赖和注册 MCP；可通过参数关闭，失败必须明确报告。
- *   4. 先给计划再动手。--dry-run 只打印将要执行的动作，不写盘。
+ * Design principles (rewritten 2026-10-28 to prevent silently deleting user directories):
+ *   1. Never delete an existing user directory. If target exists and is not a git checkout
+ *      of this repository, refuse by default and explain; only --force-reinstall renames the
+ *      old directory to <dir>.bak-<timestamp> before reinstalling.
+ *   2. Never guess clients. By default, install only into clients whose skills directory
+ *      already exists and never create directories unprompted; use --target for explicit clients.
+ *   3. Automatically install dependencies and register MCP unless disabled; report failures clearly.
+ *   4. Plan before writing: --dry-run prints planned actions without touching disk.
  */
 
 const fs = require('fs');
@@ -20,7 +21,7 @@ const SKILL_NAME = 'solidworks-automation';
 const REPO_URL = 'https://github.com/wzyn20051216/solidworks-automation-skill.git';
 const MIN_NODE_MAJOR = 20;
 
-/** @brief 支持的客户端 -> 其 skills 目录（相对 home 的路径片段）。 */
+/** @brief Supported clients -> relative skills directory segments under home. */
 const CLIENT_SKILL_DIRS = {
   claude: ['.claude', 'skills'],
   codex: ['.codex', 'skills'],
@@ -29,7 +30,7 @@ const CLIENT_SKILL_DIRS = {
   agents: ['.agents', 'skills'],
 };
 
-/** @brief 安装成功后用于 MCP 注册的优先顺序。 */
+/** @brief Client priority order for MCP registration after installation. */
 const CLIENT_PRIORITY = ['codex', 'claude', 'agents', 'openclaw', 'cursor'];
 
 const EXIT_OK = 0;
@@ -53,7 +54,7 @@ const USAGE = `
 退出码: 0 成功 / 1 有目标安装失败 / 2 用法或环境不允许
 `.trim();
 
-/** @brief 解析命令行；未知参数直接报错，避免拼写错误被静默忽略。 */
+/** @brief Parse CLI arguments; throw on unknown flags rather than silently ignoring typos. */
 function parseArgs(argv) {
   const options = {
     targets: null,
@@ -104,9 +105,9 @@ function parseArgs(argv) {
 }
 
 /**
- * @brief 解析要安装到哪些客户端。
- * @details 显式 --target 时按请求返回（允许创建目录）；
- *          自动模式只返回**已存在** skills 目录的客户端，绝不创建。
+ * @brief Resolve target clients for installation.
+ * @details Explicit --target allows creating missing directories;
+ *          automatic mode selects only existing skills directories and never creates new ones.
  */
 function selectTargets(homeDir, requested, exists = fs.existsSync) {
   const explicit = Array.isArray(requested) && requested.length > 0;
@@ -123,7 +124,7 @@ function selectTargets(homeDir, requested, exists = fs.existsSync) {
   return selected;
 }
 
-/** @brief 非 Windows 平台守卫：默认拒绝，明确加 --allow-non-windows 才继续。 */
+/** @brief Non-Windows platform guard: refuse by default unless --allow-non-windows is set. */
 function assertPlatform(platform, allowNonWindows) {
   if (platform === 'win32') return null;
   if (allowNonWindows) {
@@ -135,9 +136,9 @@ function assertPlatform(platform, allowNonWindows) {
   );
 }
 
-/** @brief 归一化远端地址，用于判断目录是否由本仓库安装。 */
+/** @brief Normalize remote URL to check whether a directory was installed from this repo. */
 function normalizeRemote(url) {
-  // @brief 先去尾部斜杠再摘 .git：顺序反过来会让 "...skill.git/" 漏掉后缀。
+  // @brief Strip trailing slashes before removing .git so "...skill.git/" is normalized properly.
   return String(url || '')
     .trim()
     .replace(/\/+$/, '')
@@ -146,12 +147,12 @@ function normalizeRemote(url) {
 }
 
 /**
- * @brief 判断目标目录现状。
+ * @brief Inspect current state of the target directory.
  * @returns {{state: 'absent'|'managed'|'foreign'|'foreign-remote', remote?: string}}
- *   absent         目标不存在，可直接安装
- *   managed        是来自本仓库的 git 检出，可安全 git pull
- *   foreign        存在但不是 git 目录（用户手放/解压），**不得删除**
- *   foreign-remote 是 git 仓库但远端不是本仓库，**不得删除**
+ *   absent         Target does not exist; safe to install directly
+ *   managed        Git checkout of this repository; safe to git pull
+ *   foreign        Exists but is not a git repo (manual copy/extract); MUST NOT delete
+ *   foreign-remote Git repo pointing to a different remote; MUST NOT delete
  */
 function inspectTarget(targetDir, readRemote, exists = fs.existsSync) {
   if (!exists(targetDir)) return { state: 'absent' };
@@ -162,7 +163,7 @@ function inspectTarget(targetDir, readRemote, exists = fs.existsSync) {
   return { state, remote };
 }
 
-/** @brief 备份目录名：同名 + .bak-时间戳。 */
+/** @brief Build backup directory name: <targetDir>.bak-<timestamp>. */
 function backupDirName(targetDir, stamp) {
   return `${targetDir}.bak-${stamp}`;
 }
@@ -183,7 +184,7 @@ function readRemoteUrl(targetDir) {
   }
 }
 
-/** @brief 找到 Python 3.10+ 的实际解释器路径，包括当前用户安装目录。 */
+/** @brief Locate an executable Python 3.10+ interpreter, including per-user install paths. */
 function detectPython(run = spawnSync, env = process.env) {
   const userPython = env.LOCALAPPDATA
     ? path.join(env.LOCALAPPDATA, 'Programs', 'Python', 'Python312', 'python.exe') : null;
@@ -195,7 +196,7 @@ function detectPython(run = spawnSync, env = process.env) {
   return null;
 }
 
-/** @brief Windows 缺少 Python 时仅尝试当前用户的官方 winget 包。 */
+/** @brief On Windows without Python 3.10+, attempt per-user installation via official winget package. */
 function bootstrapPython(platform = process.platform, run = spawnSync, detect = detectPython) {
   if (platform !== 'win32') return null;
   const available = run('winget', ['--version'], { encoding: 'utf8', stdio: 'pipe', timeout: 10000 });
@@ -211,7 +212,7 @@ function timestamp() {
   return new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '');
 }
 
-/** @brief 浅克隆：只要工作树，不拉全部历史，减少目录体积。 */
+/** @brief Shallow clone: fetch only the working tree to minimize install footprint. */
 function cloneInto(targetDir) {
   try {
     fs.mkdirSync(path.dirname(targetDir), { recursive: true });
@@ -224,7 +225,7 @@ function cloneInto(targetDir) {
   }
 }
 
-/** @brief 安装（或更新）单个客户端目录。返回 {ok, action, message}。 */
+/** @brief Install or update a single client directory. Returns {ok, action, message}. */
 function installToDir(targetDir, options, stamp) {
   const current = inspectTarget(targetDir, readRemoteUrl);
 
@@ -236,7 +237,7 @@ function installToDir(targetDir, options, stamp) {
       runGit(['pull', '--ff-only'], targetDir);
       return { ok: true, action: 'pull', message: `已更新 ${targetDir}` };
     } catch (error) {
-      // @brief 关键修复：更新失败只报告，绝不删除目录。用户可能在其中保留了自己的改动。
+      // @brief Critical safety rule: report pull failure without deleting user files.
       return {
         ok: false,
         action: 'pull-failed',

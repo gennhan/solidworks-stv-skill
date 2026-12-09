@@ -1,7 +1,7 @@
 {
   "schema": "cadstudio.drc-profile",
   "id": "machined-bracket",
-  "description": "机加工支架：壁厚≥1.5、孔边距≥1.5×半径、孔间腹板≥3、螺纹啮合≥1.5×公称；小孔与深孔报警。",
+  "description": "Machined bracket: wall thickness >= 1.5 mm, hole-edge distance >= 1.5*R, web >= 3 mm, thread engagement >= 1.5*D; flags small and deep holes.",
   "thresholds": {
     "minWallThicknessMm": 1.5,
     "holeEdgeDistanceRatio": 0.75,
@@ -19,7 +19,7 @@
       "operator": "lt",
       "value": 3.0,
       "severity": "warning",
-      "message": "孔径小于3mm，注意钻头刚性与排屑"
+      "message": "Hole diameter < 3 mm; check drill rigidity and chip evacuation"
     }
   ]
 }

@@ -7,7 +7,7 @@
 The value of this direction lies not in generating one-off macros, but in distilling repetitive mechanical design work into reusable engineering assets:
 
 ```text
-行业知识库 + 参数 schema + 提示词模板 + 稳定 API 封装 + 自动审查
+Domain knowledge base + parameter schema + prompt templates + stable API wrappers + automated review
 ```
 
 Therefore, it belongs inside the main SolidWorks automation repository alongside CNC Fillet/Chamfer, threaded holes, Assemblies, and MCP capabilities.

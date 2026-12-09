@@ -90,7 +90,7 @@ def test_language_switch_cannot_replace_missing_license_or_addin() -> None:
 
     assert result["status"] == "blocked"
     assert result["error_code"] == "MISSING_RUNTIME_REQUIREMENT"
-    assert result["missing_requirements"] == ["SolidWorks Routing 加载项", "有效许可证"]
+    assert result["missing_requirements"] == ["SolidWorks Routing Add-in", "Valid License"]
 
 
 def test_missing_api_data_has_no_fake_language_fallback() -> None:
@@ -99,7 +99,7 @@ def test_missing_api_data_has_no_fake_language_fallback() -> None:
 
     assert result["status"] == "blocked"
     assert result["error_code"] == "NO_LANGUAGE_SUBSTITUTION"
-    assert "换语言不能" in result["reason"]
+    assert "switching languages cannot" in result["reason"]
 
 
 def test_router_does_not_assume_catalog_backends_are_installed() -> None:

@@ -1,7 +1,7 @@
 {
   "schema": "cadstudio.drc-profile",
   "id": "injection-shell",
-  "description": "注塑外壳：均匀壁厚≥1.0、最小特征≥0.8；避免过小孔导致熔接痕/顶针困难。",
+  "description": "Injection-molded enclosure: uniform wall thickness >= 1.0 mm, min feature >= 0.8 mm; avoid tiny holes that cause weld lines or ejector issues.",
   "thresholds": {
     "minWallThicknessMm": 1.0,
     "minFeatureSizeMm": 0.8,
@@ -17,7 +17,7 @@
       "operator": "lt",
       "value": 1.5,
       "severity": "warning",
-      "message": "注塑孔径小于1.5mm，型芯细弱易断"
+      "message": "Molded hole diameter < 1.5 mm; thin core pin risks breakage"
     }
   ]
 }

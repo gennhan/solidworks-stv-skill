@@ -5,7 +5,7 @@
 The value lies not in "having an LLM improvise a snippet of SolidWorks code on the fly", but in codifying repetitive mechanical design into:
 
 ```text
-行业知识库 + 参数 schema + 提示词模板 + 稳定 API 封装 + 自动审查
+Domain knowledge base + parameter schema + prompt templates + stable API wrappers + automated review
 ```
 
 The LLM interprets intent and fills in parameters; SolidWorks APIs provide deterministic execution; the knowledge base enforces engineering soundness; and the review pipeline catches false positives.

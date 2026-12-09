@@ -1,1 +1,2 @@
+# PDF vector text bounding-box audit dependency
 PyMuPDF>=1.24,<2
